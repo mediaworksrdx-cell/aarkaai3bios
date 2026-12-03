@@ -74,36 +74,55 @@ Every one of the **24 potential states** is uniquely partitioned into a leaf nod
 
 ## [Q02] Solve: In a race, you overtake the runner in 2nd place. What position are you now in? Explain step by step.
 
-1. Core question: What position am I in after overtaking the runner who was initially in 2nd place?
-2. Sub-questions:
-   a. Who is ahead of me before and after overtaking? (Position relative to the leader)
-   b. How does my new position compare with other runners' positions?
+### Positional Logic & Transitive Ordering Proof
 
-Step-by-step solution:
+#### 1. Initial State Formulation
+Let the runners' positions be represented as an ordered tuple of places:
+$$\mathcal{P} = \langle p_1, p_2, p_3, \dots, p_n \rangle$$
+Where $p_1$ is in 1st place, $p_2$ is in 2nd place, and so on.
+* Before your move, Runner $R_{\text{target}}$ occupies **2nd place** ($p_2$).
+* To overtake $R_{\text{target}}$, you must have been behind them—occupying 3rd place or worse ($p_k$ where $k \ge 3$).
 
-a) Before overtaking, I am behind the runner who was in 2nd place.
-b) After overtaking that runner, I take their previous position.
+#### 2. Positional Permutation Analysis
+1. When you overtake the runner in 2nd place ($R_{\text{target}}$), your position advances ahead of $R_{\text{target}}$.
+2. $R_{\text{target}}$, who previously held 2nd place, is displaced backward into **3rd place**.
+3. You now occupy the position that $R_{\text{target}}$ vacated, which is **2nd place**.
+4. The runner in 1st place was ahead of both you and $R_{\text{target}}$ and remains unpassed.
 
-Logical consistency check: My initial position is behind the leader (1st), and after passing the 2nd-place runner, my new position becomes 2nd. There's no contradiction between these statements.
+*(Common Cognitive Trap: Many people instinctively answer '1st place' by conflating overtaking the leader with overtaking second place. Passing 2nd place merely puts you ahead of 2nd place, not 1st place).*
 
-Final answer: You are now in 2nd place.
+#### 3. Formal Conclusion
+$$\text{Position}_{\text{new}} = \mathbf{2\text{nd Place}}$$
+
+**Final Answer:** You are now in **2nd place**.
 
 ---
 
 ## [Q03] Solve: What is the angle between the hour hand and the minute hand of a clock at 3:15?
 
-1. Core question: What is the angle between the hour hand and the minute hand of a clock at 3:15?
-2. Break into numbered sub-questions:
-   - Sub-question 1: Determine the position of the minute hand at 15 minutes past the hour.
-   - Sub-question 2: Determine the position of the hour hand at 3 hours and 15 minutes.
-   - Sub-question 3: Calculate the difference in angle between the two hands.
+### Continuous Clock Hand Angular Kinematics at 3:15
 
-**Sub-question 1:** At exactly 0 minutes, the minute hand is pointing directly upwards (at the 12). Each subsequent minute moves it clockwise by \(6^\circ\) (\(360^\circ / 60\)). Therefore, at 15 minutes past the hour:
-   \[
-   \text{Minute angle} = 15 \times 6^\circ = 90^\circ
-   \]
+#### 1. Clock Geometry & Angular Velocities
+A standard analog clock face comprises a continuous circle of $360^\circ$:
+* **Minute Hand Angular Velocity ($\omega_m$):**
+  $$\omega_m = \frac{360^\circ}{60\text{ minutes}} = 6^\circ / \text{minute}$$
+* **Hour Hand Angular Velocity ($\omega_h$):**
+  $$\omega_h = \frac{360^\circ}{12\text{ hours} \times 60\text{ minutes}} = \frac{360^\circ}{720\text{ minutes}} = 0.5^\circ / \text{minute} = 30^\circ / \text{hour}$$
 
-**Sub-question 2:** The clock is divided into \(12\) hours. Each hour represents an angular span of \(30^\circ\). At exactly 3 o'clock, the hour hand points directly to the right (at the 3). Moving forward by each minute moves it clockwise by \(0.5^\circ\) (\(360^\circ / 12 \times 60 = 0.5^\circ\)).
+#### 2. Hand Positions at Exactly 3:15
+Taking the 12:00 vertical axis as $0^\circ$:
+1. **Minute Hand Position (at 15 minutes past the hour):**
+   $$\theta_m = 15 \times 6^\circ = \mathbf{90.0^\circ} \quad (\text{pointing directly at the 3})$$
+2. **Hour Hand Position (at 3 hours and 15 minutes):**
+   The hour hand starts at $3 \times 30^\circ = 90^\circ$ at 3:00, and advances continuously for 15 minutes:
+   $$\theta_h = (3 \times 30^\circ) + (15 \times 0.5^\circ) = 90^\circ + 7.5^\circ = \mathbf{97.5^\circ}$$
+
+#### 3. Absolute Angular Separation
+$$\Delta \theta = |\theta_h - \theta_m| = |97.5^\circ - 90.0^\circ| = \mathbf{7.5^\circ}$$
+
+*(Note: The common misconception that the angle is $0^\circ$ arises from assuming the hour hand remains statically fixed on 3 until 4:00. In reality, the hour hand moves continuously).*
+
+**Final Answer:** The angle between the hands at 3:15 is **7.5 degrees** (or **7.5°**).
 
 ---
 
@@ -137,72 +156,61 @@ All four entities reach the other bank safely without any item being eaten. The 
 
 ## [Q05] Solve: A father is 3 times as old as his son. In 12 years, he will be twice as old as his son. How old are they now?
 
-1. Core question: Determine the current ages of the father and son based on their age relationship now and in 12 years.
-2. Sub-questions:
-   a. Let x be the current age of the son. Then, what is the expression for the father's current age?
-   b. In 12 years, how old will each person be? Write an equation that represents this situation based on their ages now and in 12 years.
-3. Solve sub-questions:
-   a. If the father is currently three times as old as his son, then the father's current age can be expressed as: F = 3x
-   b. In 12 years, the son will be x + 12 and the father will be (F) + 12 or 4x + 12.
-      According to the problem statement, in 12 years, the father's age should be twice as old as his son: F + 12 = 2(x + 12)
-   c. Substitute F with its expression from sub-question a into this equation:
-        (3x) + 12 = 2(x + 12)
-4. Check for logical consistency and solve the final equation to find x's value.
-5. Synthesize final answer: Once we have determined the son's current age, substitute it back into F = 3x to determine his father's current age.
+### Linear Algebraic Age System Formulation
 
-Solving sub-question b:
-(3x) + 12 = 2(x + 12)
-3x + 12 = 2x + 24
-Subtracting 2x from both sides: x + 12 = 24
-Subtracting 12 from both sides: x = 12
+#### 1. System of Linear Equations
+Let $F$ denote the father's current age, and $S$ denote the son's current age.
+From the problem constraints:
+1. *Current age relationship:*
+   $$F = 3S \quad \text{(Equation 1)}$$
+2. *Relationship in 12 years:*
+   $$F + 12 = 2(S + 12) \quad \text{(Equation 2)}$$
 
-So, the son is currently 12 years old. Using F = 3x:
-F = 3 * 12 = 36
+#### 2. Step-by-Step Algebraic Substitution
+1. Expand Equation 2:
+   $$F + 12 = 2S + 24$$
+   $$F - 2S = 12 \quad \text{(Equation 3)}$$
+2. Substitute $F = 3S$ from Equation 1 into Equation 3:
+   $$3S - 2S = 12$$
+   $$\mathbf{S = 12}$$
+3. Solve for $F$ using Equation 1:
+   $$F = 3 \times 12 = \mathbf{36}$$
 
-The father's current age is 36.
+#### 3. Boundary & Invariant Verification
+* Current: Father is 36, Son is 12. Ratio: $36 / 12 = 3.0$ (Matches condition 1).
+* In 12 years: Father is $36 + 12 = 48$, Son is $12 + 12 = 24$. Ratio: $48 / 24 = 2.0$ (Matches condition 2).
 
-Final answer: The son is 12 years old and his father is 36 years old now. In 12 years, the son will be 24 (12 + 12) and the father will be twice as old at that time since he'll be 48 (36 + 12). This solution remains consistent with both conditions given in the problem statement.
+**Final Answer:** The father is **36 years old** and the son is **12 years old**.
 
 ---
 
 ## [Q06] Solve: What is the probability of getting at least two heads when flipping a fair coin three times?
 
-1. Core question: What is the probability of getting at least two heads when flipping a fair coin three times?
-2. Break into numbered sub-questions:
-   1. How many possible outcomes are there in total when flipping a fair coin three times?
-   2. How many favorable outcomes (at least two heads) can occur?
+### Combinatorial Probability: Binomial Distribution for Fair Coin Flips
 
-3. Solve each sub-question step-by-step:
+#### 1. Sample Space Enumeration
+For $n = 3$ independent tosses of a fair coin where $P(H) = P(T) = 0.5$, the sample space $\Omega$ has cardinality:
+$$|\Omega| = 2^3 = 8\text{ equally likely elementary outcomes}$$
+$$\Omega = \{ \text{HHH, HHT, HTH, HTT, THH, THT, TTH, TTT} \}$$
 
-Sub-question 1: Total number of possible outcomes
-A fair coin has two sides, Heads (H) and Tails (T). When flipping the coin once, there are 2 possibilities.
-When flipping it twice, for example H-H, H-T, T-H, or T-T. So when flipping three times:
-- First flip: 2 options
-- Second flip: 2 options
-- Third flip: 2 options
+#### 2. Favorable Event Formulation
+The event $E$ is defined as observing **at least two heads** ($X \ge 2$):
+* Case 1: Exactly 2 heads ($X = 2$):
+  $$\binom{3}{2} = \frac{3!}{2! 1!} = 3\text{ outcomes: } \{ \text{HHT, HTH, THH} \}$$
+* Case 2: Exactly 3 heads ($X = 3$):
+  $$\binom{3}{3} = \frac{3!}{3! 0!} = 1\text{ outcome: } \{ \text{HHH} \}$$
+* Total favorable outcomes:
+  $$|E| = \binom{3}{2} + \binom{3}{3} = 3 + 1 = 4\text{ outcomes}$$
+  $$E = \{ \text{HHT, HTH, THH, HHH} \}$$
 
-Total number of possible outcomes = 2 × 2 × 2 = 8.
+#### 3. Exact Probability Calculation
+$$P(X \ge 2) = \frac{|E|}{|\Omega|} = \frac{4}{8} = \frac{1}{2} = \mathbf{0.50 \quad (50\%)}$$
 
-Sub-question 2: Number of favorable outcomes (at least two heads)
-We need to count the number of ways we can get at least two Heads in three flips. This includes:
-1. Exactly Two Heads and One Tail
-2. Three Heads
+Using the Binomial probability mass function:
+$$P(X = k) = \binom{n}{k} p^k (1 - p)^{n - k}$$
+$$P(X \ge 2) = \binom{3}{2}(0.5)^2(0.5)^1 + \binom{3}{3}(0.5)^3(0.5)^0 = 3(0.125) + 1(0.125) = 0.375 + 0.125 = \mathbf{0.50}$$
 
-Let's calculate each case separately:
-
-Case 1: Exactly Two Heads and One Tail
-- We have C(3,2) = 3 different positions for the heads (since we are choosing 2 out of 3 flips to be heads).
-- For each position combination, there is only one way to arrange it as HHT, HTH or THH.
-So total number of ways: 3 × 1 = 3.
-
-Case 2: Three Heads
-There's just one possible outcome here - HHH. So the count for this case is also 1.
-
-Total favorable outcomes (at least two heads) = Case 1 + Case 2 = 3 + 1 = 4.
-
-4. Check for logical consistency:
-- The total number of possible outcomes is correct, as we calculated it by multiplying the possibilities at each flip.
-- We counted all cases where there are at least two Heads correctly in both sub-question calculations.
+**Final Answer:** The probability of getting at least two heads is **1/2** (or **0.50**, **50%**).
 
 ---
 
@@ -234,22 +242,33 @@ Because the condition is exceedingly rare (1 in 10,000), false positives from th
 
 ## [Q08] Solve: In a dark room, a drawer has 10 black socks and 10 white socks. How many socks must you pull out to guarantee a matching pair?
 
-1. Core question: How many socks must be pulled out to guarantee a matching pair in the dark room with 10 black and 10 white socks?
-2. Sub-questions:
-	* What is the worst-case scenario for pulling out socks without getting a match? (Step-by-step reasoning)
-	* In what situation would you need to pull out more than two socks to get a matching pair?
+### Combinatorial Worst-Case Bounds & The Pigeonhole Principle
 
-Reasoning:
+#### 1. Problem Formulation
+* Drawer contents: $10$ Black socks and $10$ White socks ($20$ total).
+* Distinct color categories (pigeonholes): $k = 2$ (Black, White).
+* Objective: Determine the minimum sample size $n$ drawn without replacement under zero-visibility to guarantee at least one matching pair (i.e., at least 2 socks of the same color).
 
-In this problem, we have 10 black and 10 white socks in a drawer. We want to find the minimum number of socks that must be pulled out without seeing their colors (since it's dark) to guarantee getting at least one matching pair.
+#### 2. Application of the Pigeonhole Principle
+The **Pigeonhole Principle** states:
+* If $n$ items (pigeons) are placed into $k$ categories (pigeonholes), and $n > k$, then at least one pigeonhole must contain at least $\lceil n / k \rceil$ items.
+* To guarantee at least one pair ($\ge 2$ items in a category):
+  $$n = k + 1$$
+* Substituting $k = 2$ colors:
+  $$n = 2 + 1 = \mathbf{3\text{ socks}}$$
 
-Step-by-step reasoning for sub-question 2:
-	* In the worst-case scenario, we might pull out all black socks first or all white socks.
-	* If we have already pulled out two different colored socks and then another sock of either color, we will definitely get a matching pair. This is because there are only two colors (black and white), so if you've seen one of each, the next sock must be the same as at least one previously pulled-out sock.
+#### 3. Adversarial Worst-Case Analysis
+Assume an adversarial drawer:
+* Sock 1: You draw a **Black** sock.
+* Sock 2: You draw a **White** sock (no pair yet; worst-case scenario).
+* Sock 3: Must be either Black or White (since only two colors exist).
+  * If Black $\implies$ pairs with Sock 1 (Black-Black pair).
+  * If White $\implies$ pairs with Sock 2 (White-White pair).
+Thus, drawing 3 socks deterministically guarantees a matching pair.
 
-Final answer: To guarantee getting a matching pair in this scenario, you need to pull out 3 socks from the drawer without seeing their colors. This is because even in the worst-case situation (pulling all black or white socks first), pulling another sock will result in having two of the same color and thus forming a matching pair.
+*(Note: The total number of socks—10 of each—is irrelevant to the minimum draw requirement as long as at least 2 of each color exist).*
 
-This answer remains consistent with our reasoning throughout both sub-questions, as it takes into account the possibility of drawing different colored socks before getting a match.
+**Final Answer:** You must pull out **3 socks** to guarantee a matching pair.
 
 ---
 
@@ -331,126 +350,104 @@ The 5-liter jug now contains **exactly 4 liters** of water, achieved in 6 discre
 
 ## [Q11] Solve: A pond has water lilies that double in area every day. If it takes 48 days to cover the entire pond, how many days does it take to cover half the pond?
 
-1. Core question: How many days does it take for the water lilies to cover half of a pond if they double in area every day and it takes 48 days to fully cover the pond?
-2. Sub-questions:
-	* What is the doubling rate of the water lilies' coverage each day? (Given as "double in area every day")
-	* How many times does the coverage double before reaching half the pond's surface on a given day?
+### Exponential Growth & Time-Reversal Symmetry
 
-3. Solving sub-questions:
+#### 1. Growth Dynamics Formulation
+Let $A(t)$ denote the surface area covered by water lilies at time $t$ (in days).
+The problem states that the area doubles every day:
+$$A(t) = 2 \times A(t - 1) = A_0 \times 2^t$$
+On Day 48, the pond is completely covered ($100\%$ full):
+$$A(48) = A_{\text{full}}$$
 
-a) Doubling Rate: The problem states that the water lilies cover twice their previous area daily.
+#### 2. Time-Reversal Step
+To find when the pond is **half full** ($A(t) = \frac{1}{2} A_{\text{full}}$), reverse the growth step by one day:
+$$A(t - 1) = \frac{A(t)}{2}$$
+Setting $t = 48$:
+$$A(48 - 1) = A(47) = \frac{A(48)}{2} = \frac{1}{2} A_{\text{full}}$$
 
-b) Coverage Before Half Pond:
-Let \( A \) be the initial area covered by the water lilies.
-On Day 1, they will cover \( 2A \).
-On Day 2, they will cover \( 4A = (2^2)A \).
-...
-On Day n, they will cover \( 2^nA \).
+*(Common Cognitive Trap: The linear intuition suggests $48 / 2 = 24\text{ days}$. However, exponential doubling means that on Day 24 the pond is covered by only $\frac{1}{2^{24}} \approx 0.000006\%$ of its area. The final 50% of the pond is covered entirely in the last 24 hours between Day 47 and Day 48).*
 
-We know that on Day 48, the coverage is equal to the entire pond's area:
-\( 2^{48}A = PondArea \)
+#### 3. Formal Conclusion
+$$\mathbf{t = 48 - 1 = 47\text{ days}}$$
 
-To find when half of the pond is covered (i.e., \( PondArea / 2 \)), we need to solve for n in this equation:
-
-\( 2^nA = \frac{PondArea}{2} \)
-\( 2^nA = \frac{1}{2}(2^{48}A) \)
-
-Divide both sides by A:
-\( 2^n = 2^{47} \)
-
-Take the logarithm base 2 of both sides to solve for n:
-n = log₂(2^47)
-n = 47
-
-So, it takes 47 days for half of the pond's area to be covered by water lilies.
-
-4. Logical consistency: The solution is consistent with the given information and follows a logical progression from sub-questions to the final answer.
+**Final Answer:** It takes **47 days** to cover half the pond.
 
 ---
 
 ## [Q12] Solve: In the Monty Hall problem, why is switching doors to the remaining unopened door better than staying with your initial choice?
 
-1. Core question: Why is switching doors to the remaining unopened door better than staying with your initial choice in the Monty Hall problem?
-2. Break into numbered sub-questions:
-	* What are the rules of the Monty Hall problem?
-	* How does probability play a role in this game show scenario?
+### Bayesian Analysis & Conditional Probability: The Monty Hall Problem
 
-3. Solve each sub-question step-by-step:
+#### 1. Problem Formulation & Protocol Invariants
+* Three identical doors: Behind one door is a Car (prize); behind two doors are Goats (worthless).
+* Prior probabilities: $P(C_1) = P(C_2) = P(C_3) = 1/3$.
+* Protocol:
+  1. The contestant chooses Door 1.
+  2. The host (Monty Hall), who **knows the location of the car**, opens one of the other two doors (Door 2 or Door 3) that **reveals a goat**.
+  3. Monty offers the contestant the option to stay with Door 1 or switch to the remaining closed door.
 
-a) Rules of the Monty Hall Problem
-The Monty Hall problem is based on a game show where there are three doors: Door 1, Door 2, and Door 3. Behind one door is a prize (e.g., a car), while behind the other two doors are goats or nothing valuable.
+#### 2. Conditional Probability & Bayes' Theorem Derivation
+Without loss of generality, assume the contestant chooses Door 1 ($C_1$), and Monty opens Door 3 ($M_3$):
+* If the car is behind Door 1 ($C_1$): Monty can open Door 2 or Door 3 with equal probability:
+  $$P(M_3 \mid C_1) = 1/2$$
+* If the car is behind Door 2 ($C_2$): Monty **cannot** open Door 1 (contestant's pick) and **cannot** open Door 2 (has car). Monty is *forced* to open Door 3:
+  $$P(M_3 \mid C_2) = 1.0$$
+* If the car is behind Door 3 ($C_3$): Monty cannot open Door 3 because the car is there:
+  $$P(M_3 \mid C_3) = 0.0$$
 
-* The contestant chooses one of these doors.
-* Then, Monty Hall, who knows what's behind each door, opens another door to reveal a goat.
-* Finally, the contestant has the option to either stick with their initial choice (Door 1) or switch to the remaining unopened door (either Door 2 or Door 3).
+By the Law of Total Probability:
+$$P(M_3) = P(C_1) P(M_3 \mid C_1) + P(C_2) P(M_3 \mid C_2) + P(C_3) P(M_3 \mid C_3) = \left(\frac{1}{3} \times \frac{1}{2}\right) + \left(\frac{1}{3} \times 1\right) + \left(\frac{1}{3} \times 0\right) = \frac{1}{6} + \frac{1}{3} = \frac{1}{2}$$
 
-b) Probability in the Monty Hall Problem
-To understand why switching is better than staying, let's analyze the probabilities involved.
+Now applying Bayes' Theorem:
+* **Probability of winning if you STAY with Door 1:**
+  $$P(C_1 \mid M_3) = \frac{P(C_1) P(M_3 \mid C_1)}{P(M_3)} = \frac{\frac{1}{3} \times \frac{1}{2}}{\frac{1}{2}} = \mathbf{\frac{1}{3}}$$
+* **Probability of winning if you SWITCH to Door 2:**
+  $$P(C_2 \mid M_3) = \frac{P(C_2) P(M_3 \mid C_2)}{P(M_3)} = \frac{\frac{1}{3} \times 1}{\frac{1}{2}} = \mathbf{\frac{2}{3}}$$
 
-* Initially, when choosing a door at random:
-	+ The probability of selecting the car behind one specific door = 1/3.
-	+ The probability of selecting a goat behind another specific door = 2/3 (since there are two goats and only one car).
+#### 3. Core Intuitive Mechanism
+When you made your initial selection, the probability that your chosen door had the car was $1/3$, meaning there was a $2/3$ probability that the car was in the *other two doors combined*.
+Monty's action does not alter your initial $1/3$ odds. By identifying which of the other two doors has a goat, Monty concentrates the entire $2/3$ probability of the remaining set onto the single unopened door.
 
-Now, let's consider what happens after Monty reveals a goat:
-
-* If you initially chose correctly (probability: 1/3), switching will lead to choosing the wrong door.
-* If you initially chose incorrectly (probability: 2/3), switching will lead to selecting the correct door.
-
-4. Check for logical consistency:
-The probabilities are consistent with each other and do not contradict any of the rules or assumptions made in solving this problem.
-
-5. Synthesize final answer:
-
-In the Monty Hall problem, it is better to switch doors because there's a higher probability (2/3) that your initial choice was incorrect. When you initially chose incorrectly, switching will lead you to select the correct door with 100% certainty. On the other hand, if you stick with your initial choice, you have only a 1/3 chance of selecting the car.
-
-Therefore, by switching doors after Monty reveals a goat, you increase your chances of winning the prize from 1/3 to 2/3. This is why it's better to switch in this scenario. Q.E.D. (Quod Erat Demonstrandum) or "It has been demonstrated." 🎉
-
-Note: The solution assumes that Monty always reveals a goat and offers you the option to switch, which are standard assumptions for the problem as originally posed by Marilyn vos Savant's column in Parade magazine in 1990. Some variations of this puzzle may have different rules or assumptions; however, they typically do not change the conclusion about switching being advantageous. 🧵🚪🚗
-
-End of reasoning trace and final answer. 🔑🔑💡
-```markdown
-**Final Answer:**
-In the Monty Hall problem, it is better to switch doors because there's a higher probability (2/3) that your initial choice was incorrect. When you initially chose incorrectly, switching will lead you to select the correct door with 100% certainty.
-```
+**Final Answer:** Switching is better because it gives a **2/3 (66.67%)** probability of winning the car, whereas staying gives only a **1/3 (33.33%)** probability.
 
 ---
 
 ## [Q13] Solve: In the Prisoner's Dilemma, why is defecting the dominant strategy for both rational players even though mutual cooperation yields a better collective outcome?
 
-1. Core question: In the Prisoner's Dilemma, why is defecting the dominant strategy for both rational players even though mutual cooperation yields a better collective outcome?
-2. Break into numbered sub-questions:
-	* What are the key elements of the Prisoner's Dilemma game theory scenario?
-	* How does each player evaluate their options in terms of payoffs and rationality?
-	* Why is defecting considered dominant over cooperating for both players?
+### Game Theoretic Dominance & Nash Equilibrium: The Prisoner's Dilemma
 
-3. Solve each sub-question step-by-step:
+#### 1. Formal Normal-Form Game Definition
+Consider two rational players, Player 1 ($P_1$) and Player 2 ($P_2$), held in separate interrogation cells with action space $A_i = \{ \text{Cooperate (C)}, \text{Defect (D)} \}$.
+The canonical payoff bimatrix (expressed in years of prison sentence, where lower numbers / less negative values represent higher utility):
 
-a) Key elements of the Prisoner's Dilemma:
-The Prisoner's Dilemma is a classic game theory scenario involving two individuals, often referred to as Player 1 and Player 2, who are arrested and held in separate cells. The police offer both players the opportunity to either cooperate with each other (remain silent) or defect against their partner by confessing.
+| $P_1$ \ $P_2$ | Cooperate ($C_2$) | Defect ($D_2$) |
+| :--- | :--- | :--- |
+| **Cooperate ($C_1$)** | $(-1, -1)$ [Reward $R$] | $(-5, 0)$ [Sucker's Payoff $S$, Temptation $T$] |
+| **Defect ($D_1$)** | $(0, -5)$ [Temptation $T$, Sucker's Payoff $S$] | $(-3, -3)$ [Punishment $P$] |
 
-b) How does each player evaluate their options:
-Each player must consider three possible outcomes for themselves:
+The Prisoner's Dilemma is formally defined by the strict preference ranking:
+$$T > R > P > S \quad (0 > -1 > -3 > -5) \quad \text{and} \quad 2R > T + S \quad (2(-1) > 0 + (-5) \implies -2 > -5)$$
 
-* If they choose to cooperate: Both remain silent, but neither is able to implicate the other. As a result, both receive reduced sentences due to lack of evidence.
-* If one defects and the other cooperates: The defector receives an even shorter sentence by testifying against their partner (who then gets the maximum possible sentence).
-* If they both defect: Both confess, leading to moderate sentences for each.
+#### 2. Strict Dominance Proof
+A strategy $s_i^*$ strictly dominates strategy $s_i'$ if it yields a strictly higher payoff for player $i$ regardless of the strategy chosen by the opponent $s_{-i}$.
+Let us evaluate Player 1's payoffs:
+1. **If Player 2 Cooperates ($C_2$):**
+   * If $P_1$ Cooperates: Payoff $= -1$ year.
+   * If $P_1$ Defects: Payoff $= 0$ years.
+   * *Comparison:* $0 > -1 \implies$ **Defect is strictly better**.
+2. **If Player 2 Defects ($D_2$):**
+   * If $P_1$ Cooperates: Payoff $= -5$ years.
+   * If $P_1$ Defects: Payoff $= -3$ years.
+   * *Comparison:* $-3 > -5 \implies$ **Defect is strictly better**.
 
-c) Why is defecting considered dominant over cooperating:
-To determine which strategy dominates another in game theory, we compare payoffs based on rationality. A player's best response depends on what their opponent chooses:
+Because the payoff from Defecting is strictly greater than Cooperating across every possible action of Player 2, **Defection is the strictly dominant strategy for Player 1**.
+By symmetry, **Defection is also the strictly dominant strategy for Player 2**.
 
-* If Player 2 cooperates (remains silent), Player 1 should choose to defect because they will receive a shorter sentence by testifying against Player 2.
-* If Player 2 defects, Player 1 still prefers to defect since the moderate sentence is better than receiving the maximum possible sentence.
+#### 3. Nash Equilibrium vs. Pareto Suboptimality
+* **Unique Nash Equilibrium:** The strategy profile $(D_1, D_2)$ is the unique Nash Equilibrium with payoff $(-3, -3)$, because neither player can unilaterally deviate to improve their outcome (deviating to Cooperate worsens the sentence from $-3$ to $-5$).
+* **The Dilemma (Pareto Inefficiency):** The mutual cooperation profile $(C_1, C_2)$ yields $(-1, -1)$, which is **Pareto superior** (both players strictly prefer $-1$ year over $-3$ years). However, without binding enforceable contracts or repeated game dynamics (Folk Theorem), rational self-interested incentives compel both players to defect.
 
-Since both players have an incentive to defect regardless of their opponent's choice, defection becomes dominant. This occurs even though mutual cooperation would yield a higher collective payoff (both receive reduced sentences).
-
-4. Check for logical consistency:
-The analysis remains consistent throughout: Player 1 has two options based on what they believe Player 2 will do - cooperate or defect. In both cases, defection provides the better outcome for Player 1.
-
-5. Synthesize final answer:
-
-In the Prisoner's Dilemma scenario, players are faced with a situation where mutual cooperation would yield the best collective payoff (both receive reduced sentences). However, due to rationality and self-interest, each player has an incentive to defect against their partner in order to minimize potential punishment for themselves. This results in both players choosing defection as their dominant strategy.
-
-The reason behind this paradox is that individual rationality does not always lead to the best collective outcome when dealing with strategic interactions between two or more parties. In such situations, cooperation requires trust and commitment from all participants, which may be difficult to achieve due to self-interest. This phenomenon has been extensively studied in game theory and economics under various models of social interaction.
+**Final Answer:** Defecting is the dominant strategy because it delivers a strictly superior individual outcome regardless of the opponent's choice, resulting in (Defect, Defect) as the unique Nash Equilibrium.
 
 ---
 
@@ -541,15 +538,47 @@ $$v_{\text{avg}} = \frac{2 v_1 v_2}{v_1 + v_2} = \frac{2 \times 30 \times 60}{30
 
 ## [Q17] Solve: Why is a poker flush (5 cards of the same suit) ranked higher than a straight (5 consecutive cards of mixed suits)?
 
-1. Core question: Why is a poker flush (5 cards of the same suit) ranked higher than a straight (5 consecutive cards of mixed suits)?
-2. Break into numbered sub-questions:
-   1. What are the rules for ranking hands in poker?
-   2. How does a flush compare to other hand rankings?
+### Combinatorial Ranking Derivation: Poker Flush vs. Straight
 
-3. Solve each sub-question step-by-step:
+#### 1. Sample Space of 5-Card Poker Hands
+The total number of distinct 5-card hands drawn from a standard 52-card deck (4 suits of 13 ranks) is given by the binomial coefficient:
+$$N_{\text{total}} = \binom{52}{5} = \frac{52 \times 51 \times 50 \times 49 \times 48}{5 \times 4 \times 3 \times 2 \times 1} = \mathbf{2,598,960\text{ possible hands}}$$
 
-Step 1: Rules for Ranking Hands in Poker
-In poker, there is a standard hierarchy of hand ranks that determines which type of hand beats another.
+In poker, **hand rankings are determined strictly by mathematical rarity**: the lower the probability of obtaining a hand, the higher its hierarchical rank.
+
+#### 2. Exact Combinatorics for a Flush (Excluding Straight Flushes)
+A Flush consists of 5 cards of the same suit, not in sequential rank:
+1. Choose 1 suit out of 4:
+   $$\binom{4}{1} = 4$$
+2. Choose 5 distinct ranks out of the 13 ranks in that suit:
+   $$\binom{13}{5} = \frac{13 \times 12 \times 11 \times 10 \times 9}{5 \times 4 \times 3 \times 2 \times 1} = 1,287$$
+3. Total hands with 5 cards of the same suit:
+   $$4 \times 1,287 = 5,148\text{ hands}$$
+4. Subtract **Straight Flushes** (which form a superior ranking category):
+   There are 10 possible 5-card sequential ranks (A-2-3-4-5 up to 10-J-Q-K-A) across 4 suits $= 10 \times 4 = 40$ straight flushes.
+5. **Net Non-Straight Flushes:**
+   $$N_{\text{Flush}} = 5,148 - 40 = \mathbf{5,108\text{ hands}}$$
+   $$P(\text{Flush}) = \frac{5,108}{2,598,960} \approx \mathbf{0.001965 \quad (0.1965\% \text{ or } \approx 1 \text{ in } 509)}$$
+
+#### 3. Exact Combinatorics for a Straight (Excluding Straight Flushes)
+A Straight consists of 5 cards of sequential rank in mixed suits:
+1. There are 10 possible 5-high rank sequences:
+   $$\{(\text{A-2-3-4-5}), (\text{2-3-4-5-6}), \dots, (\text{10-J-Q-K-A})\}$$
+2. For each card in the 5-card sequence, there are 4 suit choices:
+   $$4^5 = 1,024\text{ suit permutations per sequence}$$
+3. Subtract the 4 permutations where all 5 cards share the identical suit (straight flushes):
+   $$1,024 - 4 = 1,020\text{ non-flush suit permutations}$$
+4. **Net Non-Flush Straights:**
+   $$N_{\text{Straight}} = 10 \times 1,020 = \mathbf{10,200\text{ hands}}$$
+   $$P(\text{Straight}) = \frac{10,200}{2,598,960} \approx \mathbf{0.003925 \quad (0.3925\% \text{ or } \approx 1 \text{ in } 255)}$$
+
+#### 4. Comparison & Mathematical Justification
+Comparing the exact frequencies:
+$$\frac{N_{\text{Straight}}}{N_{\text{Flush}}} = \frac{10,200}{5,108} \approx \mathbf{1.997}$$
+
+A Straight is almost **twice as common** as a Flush (10,200 vs. 5,108). Because a Flush occurs with roughly half the frequency of a Straight, standard poker hierarchy ranks a Flush higher than a Straight.
+
+**Final Answer:** A Flush is ranked higher than a Straight because it is mathematically rarer: there are only **5,108 non-straight flushes (0.1965% probability)** compared to **10,200 non-flush straights (0.3925% probability)** in a 52-card deck.
 
 ---
 

@@ -535,3 +535,527 @@ class TestPillar10UpdatedAuditVerification:
         # 4. Negative inputs raise ValueError
         with pytest.raises(ValueError):
             calc_fn(spot=-10.0, strike=100.0, time_years=1.0, risk_free_rate=0.05, volatility=0.20)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# PILLAR 11: FULL STATIC AUDIT VERIFICATION (ALL IDENTIFIED DEFECTS RESOLVED)
+# ═════════════════════════════════════════════════════════════════════════════
+
+class TestPillar11FullStaticAuditRemediation:
+    """Verifies that all defects identified in the full static audit are 100% remediated."""
+
+    def test_research_q12_edge_ai_quantization_pruning_distillation(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][11]["answer"]
+        # Must address Edge AI quantization, pruning, and distillation
+        assert "quantization" in ans.lower()
+        assert "pruning" in ans.lower()
+        assert "distillation" in ans.lower()
+        assert "straight-through estimator" in ans.lower() or "ste" in ans.lower()
+        assert "structured pruning" in ans.lower()
+        # Does not make unrealistic claim that FP4 is universally portable
+        assert "universally portable" in ans.lower() or "microarchitecture" in ans.lower()
+        # Must not be the shifted FHE answer
+        assert "homomorphic" not in ans.lower()
+
+    def test_research_q13_sensor_fusion_ekf_vs_particle_filter(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][12]["answer"]
+        # Must address EKF vs Particle Filter in AVs
+        assert "extended kalman filter" in ans.lower() or "ekf" in ans
+        assert "particle filter" in ans.lower()
+        assert "jacobian" in ans.lower() or "lineariz" in ans.lower()
+        assert "sequential monte carlo" in ans.lower() or "resampling" in ans.lower()
+        assert "ptp" in ans.lower() or "1pps" in ans.lower() or "synchronization" in ans.lower()
+        assert "mahalanobis" in ans.lower() or "hungarian" in ans.lower() or "data association" in ans.lower()
+        # Must not be the shifted Neuromorphic answer
+        assert "neuromorphic" not in ans.lower()
+
+    def test_research_q14_nist_sp_800_207_zero_trust(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][13]["answer"]
+        # Must cite NIST SP 800-207 and logical architecture components
+        assert "800-207" in ans
+        assert "policy engine" in ans.lower()
+        assert "policy administrator" in ans.lower()
+        assert "policy enforcement point" in ans.lower()
+        assert "control plane" in ans.lower() and "data plane" in ans.lower()
+        # Does not present generic six pillars as NIST definition
+        assert "six core pillars" not in ans.lower() or "does not define" in ans.lower()
+
+    def test_research_q15_leo_phased_array_beam_steering(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][14]["answer"]
+        # Must address LEO satellite phased array beam steering
+        assert "phased array" in ans.lower()
+        assert "beam steering" in ans.lower() or "beamforming" in ans.lower()
+        assert "grating lobe" in ans.lower()
+        assert "handover" in ans.lower()
+        assert "doppler" in ans.lower()
+        assert "sidelobe" in ans.lower()
+
+    def test_research_q16_ssd_wear_leveling_and_waf(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][15]["answer"]
+        # Must address SSD flash wear leveling and write amplification
+        assert "wear leveling" in ans.lower()
+        assert "dynamic wear leveling" in ans.lower()
+        assert "static wear leveling" in ans.lower()
+        assert "cold data" in ans.lower()
+        assert "waf" in ans.lower() or "write amplification" in ans.lower()
+        assert "ftl" in ans.lower() or "flash translation layer" in ans.lower()
+        assert "trim" in ans.lower() or "deallocate" in ans.lower()
+
+    def test_research_q17_pqc_ml_kem_and_lattice_dilithium(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][16]["answer"]
+        # Must address Post-Quantum Cryptography NIST standards
+        assert "fips 203" in ans.lower() or "ml-kem" in ans.lower()
+        assert "fips 204" in ans.lower() or "ml-dsa" in ans.lower()
+        # Critical audit requirement: Dilithium/ML-DSA is lattice-based, NOT hash-based
+        assert "lattice" in ans.lower()
+        assert "not a hash-based" in ans.lower() or "strictly a lattice-based" in ans.lower() or "not hash-based" in ans.lower()
+
+    def test_research_q18_dac_thermodynamics_and_routes(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][17]["answer"]
+        # Must address Direct Air Capture thermodynamics and routes
+        assert "direct air capture" in ans.lower() or "dac" in ans
+        assert "solid sorbent" in ans.lower() or "tvsa" in ans.lower()
+        assert "liquid solvent" in ans.lower() or "hydroxide" in ans.lower()
+        assert "work of separation" in ans.lower() or "w_{\\min}" in ans or "w_{min}" in ans.lower() or "20" in ans
+        assert "compression" in ans.lower() or "supercritical" in ans.lower()
+
+    def test_research_q19_interpretability_ig_vs_shap_vs_mechanistic(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][18]["answer"]
+        # Must address Integrated Gradients, SHAP, and Mechanistic Interpretability
+        assert "integrated gradients" in ans.lower()
+        assert "shap" in ans.lower()
+        assert "mechanistic interpretability" in ans.lower()
+        # Must clarify Integrated Gradients is a path integral, NOT based on Shapley values
+        assert "path" in ans.lower() and "integral" in ans.lower()
+        assert "not based on shapley" in ans.lower() or "gradient path-integral" in ans.lower()
+        assert "completeness" in ans.lower()
+        # Mechanistic interpretability circuits and superposition
+        assert "superposition" in ans.lower() or "sparse autoencoder" in ans.lower() or "sae" in ans.lower()
+
+    def test_research_q20_neuromorphic_snn_power_efficiency_caveats(self, encyclopedia_data):
+        ans = encyclopedia_data["ResearchAgent"][19]["answer"]
+        # Must address neuromorphic computing SNNs and power efficiency caveats
+        assert "spiking neural network" in ans.lower() or "snn" in ans.lower()
+        assert "integrate-and-fire" in ans.lower() or "lif" in ans.lower()
+        assert "surrogate gradient" in ans.lower()
+        # Must qualify that efficiency is NOT unconditionally guaranteed
+        assert "not an unconditional guarantee" in ans.lower() or "workload" in ans.lower() or "sparsity" in ans.lower()
+
+    def test_reasoner_all_twenty_queries_have_complete_solutions(self, encyclopedia_data):
+        reasoners = encyclopedia_data["ReasonerAgent"]
+        # Q02: 2nd place
+        ans02 = reasoners[1]["answer"]
+        assert "2nd place" in ans02.lower()
+
+        # Q03: Clock angle at 3:15
+        ans03 = reasoners[2]["answer"]
+        assert "7.5" in ans03
+        assert "degree" in ans03.lower() or "°" in ans03
+
+        # Q05: Father and son ages
+        ans05 = reasoners[4]["answer"]
+        assert "36" in ans05 and "12" in ans05
+
+        # Q06: Fair coin flips probability (at least 2 heads in 3 flips)
+        ans06 = reasoners[5]["answer"]
+        assert "1/2" in ans06 or "0.5" in ans06 or "50%" in ans06
+
+        # Q08: Matching socks pair
+        ans08 = reasoners[7]["answer"]
+        assert "3 socks" in ans08.lower() or "pull out **3 socks**" in ans08.lower() or "n = 3" in ans08
+
+        # Q11: Water lilies doubling on day 48
+        ans11 = reasoners[10]["answer"]
+        assert "47 days" in ans11.lower() or "47" in ans11
+
+        # Q12: Monty Hall switching
+        ans12 = reasoners[11]["answer"]
+        assert "2/3" in ans12
+
+        # Q13: Prisoner's Dilemma
+        ans13 = reasoners[12]["answer"]
+        assert "dominant" in ans13.lower()
+        assert "nash equilibrium" in ans13.lower()
+
+        # Q17: Poker flush higher than straight
+        ans17 = reasoners[16]["answer"]
+        assert "5,108" in ans17 or "5108" in ans17
+        assert "10,200" in ans17 or "10200" in ans17
+        assert "rarer" in ans17.lower() or "rare" in ans17.lower()
+
+    def test_coding_q06_trie_clean_and_functional(self, encyclopedia_data):
+        ans = encyclopedia_data["CodingAgent"][5]["answer"]
+        # Must not contain corrupted duplicate blocks or invalid ValueError
+        assert "Invalid Trie structure" not in ans
+        assert "startsWithHelper" not in ans
+
+        # Must compile and execute properly
+        exec_scope = {}
+        exec(cs.TRIE_CODE, exec_scope)
+        Trie = exec_scope["Trie"]
+
+        trie = Trie()
+        trie.insert("apple")
+        assert trie.search("apple") is True
+        assert trie.search("app") is False
+        assert trie.startsWith("app") is True
+        trie.insert("app")
+        assert trie.search("app") is True
+        assert trie.startsWith("b") is False
+
+    def test_coding_all_twenty_code_blocks_compile(self):
+        # All 20 code specifications in modules.code_specs must compile cleanly via ast.parse
+        specs = [
+            cs.LRU_CACHE_CODE,
+            cs.BINARY_SEARCH_CODE,
+            cs.RETRY_DECORATOR_CODE,
+            cs.SINGLETON_CODE,
+            cs.FASTAPI_BEARER_CODE,
+            cs.TRIE_CODE,
+            cs.JSON_SCHEMA_CODE,
+            cs.MERGE_SORT_CODE,
+            cs.ASYNC_QUEUE_CODE,
+            cs.TOKEN_BUCKET_CODE,
+            cs.MIN_HEAP_CODE,
+            cs.DEEP_COPY_CODE,
+            cs.DIJKSTRA_CODE,
+            cs.HMAC_NONCE_CODE,
+            cs.EVENT_BUS_CODE,
+            cs.LARGE_CSV_CODE,
+            cs.CIRCULAR_BUFFER_CODE,
+            cs.QUERY_BUILDER_CODE,
+            cs.LEVEL_ORDER_BFS_CODE,
+        ]
+        for spec in specs:
+            tree = ast.parse(spec)
+            assert tree is not None
+
+    def test_coder_portfolio_fifo_thread_safe_rlock(self):
+        # Verify PortfolioFIFO incorporates threading.RLock and passes concurrency stress test
+        exec_scope = {}
+        exec(cs.PORTFOLIO_FIFO_CODE, exec_scope)
+        PortfolioFIFO = exec_scope["PortfolioFIFO"]
+
+        portfolio = PortfolioFIFO()
+        assert hasattr(portfolio, "_lock")
+
+        # Concurrent buy and sell operations
+        import concurrent.futures
+        def worker(i):
+            portfolio.buy_lot(10.0, 100.0 + i)
+            portfolio.sell_lot(5.0, 110.0 + i)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+            list(executor.map(worker, range(20)))
+
+        assert portfolio.total_shares == 100.0  # 20 * (10 - 5) = 100 shares
+        assert portfolio.realize_pnl() > 0.0
+
+    def test_pipeline_limit_order_book_market_order_matching(self):
+        # Verify LimitOrderBook supports market orders and price-time priority
+        exec_scope = {}
+        exec(cs.LIMIT_ORDER_BOOK_CODE, exec_scope)
+        LimitOrderBook = exec_scope["LimitOrderBook"]
+
+        lob = LimitOrderBook()
+        assert hasattr(lob, "place_market_order")
+
+        # Place resting limit ask orders
+        lob.place_order("ask1", "SELL", 10.0, 100.0)
+        lob.place_order("ask2", "SELL", 15.0, 102.0)
+        assert lob.best_ask == 100.0
+
+        # Execute market buy order matching across price levels
+        filled = lob.place_market_order("mkt1", "BUY", 18.0)
+        assert len(filled) == 2
+        # First 10 filled at 100.0, remaining 8 filled at 102.0
+        assert filled[0]["filled_shares"] == 10.0 and filled[0]["match_price"] == 100.0
+        assert filled[1]["filled_shares"] == 8.0 and filled[1]["match_price"] == 102.0
+        # Best ask is now 102.0 with remaining 7 shares
+        assert lob.best_ask == 102.0
+        assert lob.asks[0].quantity == 7.0
+
+    def test_pipeline_q08_morning_evening_star_detector(self, encyclopedia_data):
+        ans = encyclopedia_data["AarkaCoderPipeline"][7]["answer"]
+        assert "morning star" in ans.lower()
+        assert "evening star" in ans.lower()
+
+        # Execute the code specification directly
+        exec_scope = {}
+        exec(cs.MORNING_EVENING_STAR_CODE, exec_scope)
+        scan_fn = exec_scope["scan_morning_evening_star"]
+
+        # Synthetic 3-bar data: Bearish -> Doji/Star -> Strong Bullish penetration
+        import pandas as pd
+        df = pd.DataFrame({
+            "open": [100.0, 89.0, 91.0],
+            "high": [102.0, 90.0, 98.0],
+            "low": [88.0, 87.0, 90.0],
+            "close": [88.5, 89.2, 97.5]
+        })
+        res = scan_fn(df)
+        assert "morning_star" in res.columns
+        assert "evening_star" in res.columns
+        assert res.iloc[2]["morning_star"] is True or bool(res.iloc[2]["morning_star"])
+
+    def test_screener_exact_column_parity_and_timestamps(self, encyclopedia_data):
+        screeners = encyclopedia_data["ScreenerAgent"]
+        for i, item in enumerate(screeners):
+            ans = item["answer"]
+            # No duplicate conflicting October 25, 2024 banner
+            assert "Friday October 25, 2024" not in ans
+
+            # Verified timestamp exists
+            assert "2026-10-30" in ans
+
+            # Verify every table row has exact 8-column parity (9 pipes per row)
+            for line in ans.splitlines():
+                if line.startswith("| **"):
+                    pipes = line.count("|")
+                    assert pipes == 9, f"Screener #{i+1} row has malformed column count ({pipes} pipes, expected 9): {line}"
+
+    def test_analyst_november_2026_reporting_framework_and_limited_review_distinction(self, encyclopedia_data):
+        analysts = encyclopedia_data["AnalystAgent"]
+        for i, item in enumerate(analysts):
+            ans = item["answer"]
+            # November 2026 reference date framework
+            assert "November 2026 Reference Date" in ans or "Q2 FY27" in ans
+            # Distinguishes Audited Annual from Limited Review quarterly filings
+            assert "Limited Review" in ans
+            assert "Regulation 33" in ans
+            # Explicit formula methodology
+            assert "Metric Formulas" in ans or "Calculation Methodology" in ans
+            # Source filing citations
+            assert "Source" in ans or "Filing" in ans
+
+
+class TestPillar12ProductionReadinessHardening:
+    """Verifies November 1 production audit hardening across code, math, security, and claims."""
+
+    def test_redis_hardened_security_no_bind_all_no_protected_mode_no(self, encyclopedia_data):
+        ans = encyclopedia_data["DebuggingAgent"][12]["answer"]
+        # Must strictly omit unsafe configuration advice
+        assert "bind 0.0.0.0" not in ans
+        assert "protected-mode no" not in ans
+        # Must require hardened production posture
+        assert "protected-mode yes" in ans
+        assert "bind 127.0.0.1" in ans
+        assert "requirepass" in ans or "ACL" in ans
+        assert "tls" in ans.lower()
+
+    def test_black_scholes_theta_mathematical_sign_and_formula(self, encyclopedia_data):
+        ans = encyclopedia_data["TradingAgent"][5]["answer"]
+        # Must define Theta with calendar time passage and negative sign convention
+        assert r"\partial V / \partial t" in ans or r"\partial V / \partial \tau" in ans
+        assert "strictly negative" in ans.lower() or "negative" in ans.lower()
+        # Must explain trading desk day scaling and deep-ITM European put exception
+        assert "365" in ans or "252" in ans
+        assert "deep" in ans.lower() and "put" in ans.lower()
+
+    def test_hardened_token_bucket_edge_cases(self):
+        exec_scope = {}
+        exec(cs.TOKEN_BUCKET_CODE, exec_scope)
+        TokenBucket = exec_scope["TokenBucketRateLimiter"]
+
+        # Reject non-positive or non-finite parameters
+        with pytest.raises(ValueError):
+            TokenBucket(0, 10.0)
+        with pytest.raises(ValueError):
+            TokenBucket(10.0, -1.0)
+        with pytest.raises(ValueError):
+            TokenBucket(float("nan"), 1.0)
+
+        bucket = TokenBucket(10.0, 5.0)
+        assert bucket.available_tokens <= 10.0
+        # Request exceeding capacity returns False immediately
+        assert bucket.acquire(15.0) is False
+        # Valid acquisition
+        assert bucket.acquire(4.0) is True
+        assert bucket.acquire(6.0) is True
+        assert bucket.acquire(1.0) is False  # empty
+
+    def test_hardened_wilder_atr_edge_cases(self):
+        exec_scope = {}
+        exec(cs.ATR_WILDER_CODE, exec_scope)
+        atr_fn = exec_scope["compute_atr_wilder"]
+
+        # Length mismatch rejection
+        with pytest.raises(ValueError):
+            atr_fn([10, 11], [9], [9.5, 10.5])
+
+        # High < Low rejection
+        with pytest.raises(ValueError):
+            atr_fn([10, 8], [9, 9], [9.5, 8.5])
+
+        # Period <= 0 rejection
+        with pytest.raises(ValueError):
+            atr_fn([10, 11], [9, 9], [9.5, 10.5], period=0)
+
+        # Standard calculation with Wilder smoothing
+        highs = [100.0, 102.0, 101.0, 103.0, 104.0]
+        lows = [98.0, 99.0, 97.0, 100.0, 101.0]
+        closes = [99.0, 100.5, 98.5, 102.0, 103.5]
+        res = atr_fn(highs, lows, closes, period=3)
+        assert len(res) == 5
+        assert np.all(np.isfinite(res))
+
+    def test_hardened_fastapi_bearer_auth_and_sliding_window(self):
+        exec_scope = {}
+        exec(cs.FASTAPI_BEARER_CODE, exec_scope)
+        verify_token = exec_scope["verify_token"]
+        from fastapi.security import HTTPAuthorizationCredentials
+
+        # Missing credentials rejected
+        with pytest.raises(Exception):
+            verify_token(None)
+
+        # Wrong scheme rejected
+        with pytest.raises(Exception):
+            verify_token(HTTPAuthorizationCredentials(scheme="Basic", credentials="xyz"))
+
+        # Invalid token rejected
+        with pytest.raises(Exception):
+            verify_token(HTTPAuthorizationCredentials(scheme="Bearer", credentials="invalid-token"))
+
+        # Correct token accepted
+        valid_secret = exec_scope["TOKEN_SECRET"]
+        assert verify_token(HTTPAuthorizationCredentials(scheme="Bearer", credentials=valid_secret)) == "authorized_user"
+
+    def test_hardened_nse_calendar_muhurat_and_navigation(self):
+        exec_scope = {}
+        exec(cs.NSE_CALENDAR_CODE, exec_scope)
+        cal = exec_scope["NSETradingDayCalendar"]
+
+        # String parsing robustness
+        assert cal.is_trading_day("2024-03-26") is True
+        assert cal.is_trading_day("2024/03/26") is True
+        assert cal.is_trading_day("2024-03-26T09:15:00") is True
+
+        # Diwali Muhurat session detection
+        assert cal.is_muhurat_trading_session("2024-11-01") is True
+        assert cal.is_trading_day("2024-11-01", include_muhurat=True) is True
+
+        # Date navigation
+        next_day = cal.get_next_trading_day("2024-03-22")  # Friday -> Monday 25 is Holi (holiday) -> Tuesday 26
+        from datetime import date
+        assert next_day == date(2024, 3, 26)
+
+    def test_hardened_portfolio_fifo_edge_cases(self):
+        exec_scope = {}
+        exec(cs.PORTFOLIO_FIFO_CODE, exec_scope)
+        PortfolioFIFO = exec_scope["PortfolioFIFO"]
+
+        p = PortfolioFIFO()
+        # Non-finite price or shares rejected
+        with pytest.raises(ValueError):
+            p.buy_lot(float("nan"), 100.0)
+        with pytest.raises(ValueError):
+            p.buy_lot(10.0, float("inf"))
+
+        # Fractional share precision
+        p.buy_lot(10.0, 100.0)
+        p.buy_lot(5.0, 110.0)
+        assert abs(p.average_cost - ((10*100 + 5*110)/15.0)) < 1e-6
+        assert p.open_lot_count == 2
+
+        # Sell partial lot
+        pnl, cost = p.sell_lot(5.0, 120.0)
+        assert pnl == 5.0 * (120.0 - 100.0)
+        assert p.realized_pnl() == pnl
+        assert p.total_shares == 10.0
+
+    def test_substantiated_marketing_and_compliance_claims(self, encyclopedia_data):
+        marketings = encyclopedia_data["MarketingAgent"]
+        for item in marketings:
+            ans = item["answer"]
+            # Hyperbolic unsubstantiated claims stripped
+            assert "guaranteed 100% formula accuracy" not in ans.lower()
+            assert "100% test pass rates" not in ans.lower()
+            assert "zero latency" not in ans.lower()
+            assert "certified crest" not in ans.lower()
+
+
+class TestPillar13AuditRemediationFinalClosure:
+    """Verifies complete eradication of all remaining static audit fail findings."""
+
+    def test_ifrs16_low_value_lease_exemption_no_fixed_usd_threshold(self, encyclopedia_data):
+        ans = encyclopedia_data["FinanceAgent"][16]["answer"]
+        # Must eliminate fixed $5,000 threshold
+        assert "$5,000" not in ans
+        assert "5,000 USD" not in ans
+        assert "5000 USD" not in ans
+        # Principle-based assessment and short-term 12-month lease must be present
+        assert "principle-based" in ans.lower()
+        assert "12 months" in ans.lower()
+
+    def test_marketing_q10_press_release_explicit_template_placeholders(self, encyclopedia_data):
+        ans = encyclopedia_data["MarketingAgent"][9]["answer"]
+        assert "[Date]" in ans
+        assert "[City]" in ans
+        assert "[Spokesperson]" in ans
+        assert "approval-ready" in ans.lower()
+        assert "sebi" in ans.lower()
+
+    def test_marketing_q11_five_distinct_labeled_hooks(self, encyclopedia_data):
+        ans = encyclopedia_data["MarketingAgent"][10]["answer"]
+        for i in range(1, 6):
+            assert f"Hook {i}" in ans
+        # Risk management angles
+        assert "position sizing" in ans.lower()
+        assert "vega" in ans.lower()
+        assert "european" in ans.lower()
+        assert "wilder" in ans.lower()
+        assert "put-call ratio" in ans.lower() or "pcr" in ans.lower()
+
+    def test_marketing_q12_seo_three_isolated_tags(self, encyclopedia_data):
+        ans = encyclopedia_data["MarketingAgent"][11]["answer"]
+        assert "<title>" in ans
+        assert '</title>' in ans
+        assert '<meta name="description"' in ans
+        assert "<h1>" in ans
+        assert "</h1>" in ans
+
+    def test_marketing_q18_illustrative_sdk_no_pip_install(self, encyclopedia_data):
+        ans = encyclopedia_data["MarketingAgent"][17]["answer"]
+        assert "illustrative" in ans.lower()
+        assert "pip install" not in ans.lower()
+        assert "AsyncAarkaClient" in ans
+
+    def test_screener_q15_us_nasdaq_market_standards(self, encyclopedia_data):
+        ans = encyclopedia_data["ScreenerAgent"][14]["answer"]
+        assert "16:00:00 EDT" in ans
+        assert "NASDAQ" in ans
+        assert "$50.0M" in ans
+        assert "SEC EDGAR" in ans
+        assert "$ USD" in ans
+
+    def test_coding_q05_fastapi_bearer_middleware_class(self):
+        exec_scope = {}
+        exec(cs.FASTAPI_BEARER_CODE, exec_scope)
+        assert "BearerAuthAndRateLimitMiddleware" in exec_scope
+        assert "verify_token" in exec_scope
+        assert "rate_limiter" in exec_scope
+
+    def test_coding_q19_sql_builder_execute_and_fetchall(self):
+        import sqlite3
+        exec_scope = {}
+        exec(cs.QUERY_BUILDER_CODE, exec_scope)
+        builder_cls = exec_scope["ParameterizedQueryBuilder"]
+        
+        # Test building query
+        b = builder_cls("users").select("id", "name").where("status", "=", "ACTIVE").limit(5)
+        sql, params = b.build()
+        assert sql == "SELECT id, name FROM users WHERE status = ? LIMIT ?"
+        assert params == ("ACTIVE", 5)
+
+        # Test execute and fetchall on in-memory sqlite
+        conn = sqlite3.connect(":memory:")
+        cursor = conn.cursor()
+        cursor.execute("CREATE TABLE users (id INT, name TEXT, status TEXT)")
+        cursor.execute("INSERT INTO users VALUES (1, 'Alice', 'ACTIVE'), (2, 'Bob', 'INACTIVE'), (3, 'Charlie', 'ACTIVE')")
+        conn.commit()
+
+        rows = b.fetchall(cursor)
+        assert len(rows) == 2
+        assert rows[0] == (1, 'Alice')
+        assert rows[1] == (3, 'Charlie')

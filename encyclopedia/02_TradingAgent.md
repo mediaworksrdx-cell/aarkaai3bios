@@ -102,7 +102,7 @@ $$\text{PCR}_{\text{Volume}} = \frac{\text{Total Put Traded Volume}}{\text{Total
 
 #### 1. Theoretical Definition
 Options **Max Pain** (Strike Price of Maximum Option Pain) is the underlying asset price at which the total financial payout to all option holders (call and put buyers) is minimized at expiration:
-$$\text{Max Pain} = \arg\min_{S} \sum_{i} \left[ \text{Call OI}_i \times \max(0, S - K_i) + \text{Put OI}_i \times \max(0, K_i - S) \right]$$
+$$\text{Max Pain} = \arg\min_{S} \sum_{i} \\\left[ \text{Call OI}_i \times \max(0, S - K_i) + \text{Put OI}_i \times \max(0, K_i - S) \right]$$
 
 #### 2. Step-by-Step Derivation
 1. For every listed strike price $K_i$ in the active expiration series, calculate the intrinsic dollar loss across all strikes assuming the stock expires at $K_i$:
@@ -134,9 +134,12 @@ $$d_1 = \frac{\ln(S/K) + (r - q + \sigma^2/2)T}{\sigma\sqrt{T}}, \quad d_2 = d_1
    $$\Gamma = \frac{e^{-qT} N'(d_1)}{S \sigma \sqrt{T}} > 0 \quad (\text{Identical and strictly positive for long calls and long puts})$$
 3. **Vega ($\nu = \partial V / \partial \sigma$):** Sensitivity of option value to a change in implied volatility:
    $$\nu = S e^{-qT} N'(d_1) \sqrt{T} > 0 \quad (\text{Identical and strictly positive for long calls and long puts})$$
-4. **Theta ($\Theta = \partial V / \partial T$):** Time decay of option value per calendar day:
-   * For standard vanilla options, Theta is **negative** for both long calls and long puts (option loses value as expiration approaches).
-   * Put Theta can rarely become positive only in extreme deep-in-the-money European puts with high interest rates where time value is negative ($K e^{-rT} \ll K$).
+4. **Theta ($\Theta = rac{\partial V}{\partial t} = -rac{\partial V}{\partial 	au}$):** Sensitivity of option value to the passage of calendar time $t$ (where $	au = T - t$ denotes time to expiration):
+   * **Mathematical Sign Convention:** As calendar time elapses ($dt > 0$), time to expiration declines ($d	au < 0$). Holding all other parameters constant, long options suffer from time decay. Consequently, under standard Black-Scholes-Merton formulations, **Theta is strictly negative ($\Theta < 0$)** for both long calls and long puts:
+     $$\Theta_{	ext{call}} = -rac{S e^{-q	au} N'(d_1) \sigma}{2 \sqrt{	au}} - r K e^{-r	au} N(d_2) + q S e^{-q	au} N(d_1)$$
+     $$\Theta_{	ext{put}} = -rac{S e^{-q	au} N'(d_1) \sigma}{2 \sqrt{	au}} + r K e^{-r	au} N(-d_2) - q S e^{-q	au} N(-d_1)$$
+   * **Desk Convention:** Trading desks quote Theta normalized per calendar day ($\Theta / 365$) or per trading day ($\Theta / 252$) as the expected daily mark-to-market dollar decay. Note: While sensitivity with respect to time-to-maturity ($\partial V / \partial 	au$) is positive ($+\partial V / \partial 	au > 0$), the true time derivative $\Theta = \partial V / \partial t$ is strictly negative.
+   * **Deep-ITM Put Exception:** For deep in-the-money European puts with high risk-free interest rates ($r > 0$) and low volatility, the cash discount drift term $r K e^{-r	au} N(-d_2)$ can exceed the volatility decay term $-rac{S N'(d_1)\sigma}{2\sqrt{	au}}$, yielding a slightly positive Theta (reflecting the time-value penalty of delayed strike cash collection, which cannot be cured early due to European exercise restrictions).
 5. **Rho ($\rho = \partial V / \partial r$):** Sensitivity to changes in the risk-free rate:
    * **Long Call:** $\rho_c = K T e^{-rT} N(d_2) > 0$
    * **Long Put:** $\rho_p = -K T e^{-rT} N(-d_2) < 0$
@@ -151,7 +154,7 @@ $$d_1 = \frac{\ln(S/K) + (r - q + \sigma^2/2)T}{\sigma\sqrt{T}}, \quad d_2 = d_1
 
 #### 1. Analytical Position Sizing Formula
 To protect total trading capital and avoid catastrophic drawdowns, position sizing is strictly derived from per-trade risk tolerance:
-$$\text{Position Size (Shares)} = \left\lfloor \frac{\text{Total Account Equity} \times \text{Risk Fraction}}{|P_{\text{entry}} - P_{\text{stop}}|} \right\rfloor$$
+$$\text{Position Size (Shares)} = \\\left\lfloor \frac{\text{Total Account Equity} \times \text{Risk Fraction}}{|P_{\text{entry}} - P_{\text{stop}}|} \right\rfloor$$
 
 Where:
 * **Total Account Equity:** Current net liquidated capital in the trading portfolio.
@@ -247,9 +250,9 @@ Where $P_i$ is the typical trade price ($\frac{\text{High} + \text{Low} + \text{
 
 #### 1. Structural Anatomy
 A valid bullish Hammer candlestick features:
-1. **Small Real Body:** Located at the upper extreme of the candle's total trading range ($|C - O| \le 0.30 \times (H - L)$).
-2. **Long Lower Shadow (Wick):** Must be at least **twice the length of the real body** ($(\min(O, C) - L) \ge 2 \times |C - O|$).
-3. **Negligible Upper Shadow:** Little to no upper shadow ($(H - \max(O, C)) \le 0.25 \times |C - O|$).
+1. **Small Real Body:** Located at the upper extreme of the candle's total trading range ($|C - O| \\le 0.30 \times (H - L)$).
+2. **Long Lower Shadow (Wick):** Must be at least **twice the length of the real body** ($(\min(O, C) - L) \\ge 2 \times |C - O|$).
+3. **Negligible Upper Shadow:** Little to no upper shadow ($(H - \max(O, C)) \\le 0.25 \times |C - O|$).
 
 #### 2. Market Dynamics & Confirmation
 * **Contextual Requirement:** A Hammer is only meaningful following a **preceding downtrend or sell-off into a key technical support zone**.
@@ -272,15 +275,15 @@ A Bull Call Spread is a defined-risk, directional debit spread deployed when a t
 * Both legs must have the **same underlying security and identical expiration date**.
 
 #### 2. Payoff Calculations
-* **Net Debit Paid:** $\text{Debit} = C_1 - C_2$ (since $K_1 < K_2$, $C_1 > C_2$).
+* **Net Debit Paid:** $	ext{Debit} = C_1 - C_2$ (since $K_1 < K_2$, $C_1 > C_2$).
 * **Maximum Loss:** Limited to the **Net Debit Paid**:
-  $$\text{Max Loss} = C_1 - C_2$$
+  $$	ext{Max Loss} = C_1 - C_2$$
   *(Occurs when underlying price $S_T \le K_1$ at expiration; both calls expire worthless).*
 * **Maximum Profit:** Capped at the difference between strikes minus the net debit:
-  $$\text{Max Profit} = (K_2 - K_1) - (C_1 - C_2)$$
+  $$	ext{Max Profit} = (K_2 - K_1) - (C_1 - C_2)$$
   *(Occurs when underlying price $S_T \ge K_2$ at expiration).*
 * **Breakeven Point:**
-  $$\text{Breakeven} = K_1 + \text{Net Debit}$$
+  $$	ext{Breakeven} = K_1 + 	ext{Net Debit}$$
 
 ---
 
@@ -299,12 +302,12 @@ Constructed by combining an Out-of-the-Money Bull Put Spread and an Out-of-the-M
 * Strike Order: $K_1 < K_2 < K_3 < K_4$, where current underlying price $S_0$ sits between $K_2$ and $K_3$.
 
 #### 2. Payoff and Risk Formulae
-* **Net Credit Received:** $\text{Net Credit} = (P_2 - P_1) + (C_3 - C_4)$
+* **Net Credit Received:** $	ext{Net Credit} = (P_2 - P_1) + (C_3 - C_4)$
 * **Maximum Profit:** Limited to the initial **Net Credit Received** (realized when $K_2 \le S_T \le K_3$ at expiration; all options expire worthless).
 * **Maximum Loss:** Capped at the wing width minus net credit:
-  $$\text{Max Loss} = \max(K_2 - K_1, K_4 - K_3) - \text{Net Credit}$$
+  $$\text{Max Loss} = \max(K_2 - K_1, K_4 - K_3) - 	ext{Net Credit}$$
 * **Breakeven Points:**
-  $$\text{Lower Breakeven} = K_2 - \text{Net Credit}, \quad \text{Upper Breakeven} = K_3 + \text{Net Credit}$$
+  $$	ext{Lower Breakeven} = K_2 - 	ext{Net Credit}, \quad 	ext{Upper Breakeven} = K_3 + 	ext{Net Credit}$$
 
 ---
 
@@ -355,7 +358,7 @@ Because long options have positive Vega ($\nu > 0$), a severe drop in implied vo
 #### 1. Precise Quantitative Definition
 A **Golden Cross** is strictly defined by the crossover of two moving average curves:
 * **The 50-period Exponential Moving Average crosses above the 200-period Exponential Moving Average:**
-  $$\text{EMA}_{50, t-1} \le \text{EMA}_{200, t-1} \quad \text{and} \quad \text{EMA}_{50, t} > \text{EMA}_{200, t}$$
+  $$\text{EMA}_{50, t-1} \\le \text{EMA}_{200, t-1} \quad \text{and} \quad \text{EMA}_{50, t} > \text{EMA}_{200, t}$$
 
 *Clarification of Common Misconception:* A Golden Cross is **NOT** defined by whether price is above or below an average. It is strictly the dynamic mathematical intersection of the shorter-term trendline (50 EMA) moving above the long-term trendline (200 EMA).
 
@@ -375,9 +378,9 @@ A **Golden Cross** is strictly defined by the crossover of two moving average cu
 #### 1. Formula & Monotonic Non-Reversing Invariant
 A protective trailing stop must strictly be monotonic (it can never widen or move against the trader's position):
 * **Long Position Trailing Stop:**
-  $$\text{Stop}_t = \max\left(\text{Stop}_{t-1}, \; \text{Highest Close or High since entry} - k \times \text{ATR}_{14, t}\right)$$
+  $$\text{Stop}_t = \max\\\left(\text{Stop}_{t-1}, \; \text{Highest Close or High since entry} - k \times \text{ATR}_{14, t}\right)$$
 * **Short Position Trailing Stop:**
-  $$\text{Stop}_t = \min\left(\text{Stop}_{t-1}, \; \text{Lowest Close or Low since entry} + k \times \text{ATR}_{14, t}\right)$$
+  $$\text{Stop}_t = \min\\\left(\text{Stop}_{t-1}, \; \text{Lowest Close or Low since entry} + k \times \text{ATR}_{14, t}\right)$$
 Where $k$ is the ATR multiplier (typically $2.0$ to $3.0$).
 
 #### 2. Calculation Protocol
@@ -423,15 +426,15 @@ A Bear Put Spread is a defined-risk, directional debit spread deployed when a tr
 * Both options must share the **same underlying security and identical expiration date**.
 
 #### 2. Payoff Calculations
-* **Net Debit Paid:** $\text{Debit} = P_2 - P_1$ (since $K_2 > K_1$, $P_2 > P_1$).
+* **Net Debit Paid:** $	ext{Debit} = P_2 - P_1$ (since $K_2 > K_1$, $P_2 > P_1$).
 * **Maximum Loss:** Strictly limited to the **Net Debit Paid**:
-  $$\text{Max Loss} = P_2 - P_1$$
+  $$	ext{Max Loss} = P_2 - P_1$$
   *(Occurs when underlying price $S_T \ge K_2$ at expiration; both put options expire worthless).*
 * **Maximum Profit:** Capped at the difference between strikes minus the net debit paid:
-  $$\text{Max Profit} = (K_2 - K_1) - (P_2 - P_1)$$
+  $$	ext{Max Profit} = (K_2 - K_1) - (P_2 - P_1)$$
   *(Occurs when underlying price $S_T \le K_1$ at expiration).*
 * **Breakeven Point:**
-  $$\text{Breakeven} = K_2 - \text{Net Debit}$$
+  $$	ext{Breakeven} = K_2 - 	ext{Net Debit}$$
 
 ---
 

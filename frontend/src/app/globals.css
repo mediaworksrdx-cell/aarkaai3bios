@@ -30,6 +30,10 @@
 
   --code-bg: #F0ECE3;
   --code-border: rgba(0, 0, 0, 0.08);
+
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 * {

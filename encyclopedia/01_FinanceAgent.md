@@ -341,14 +341,17 @@ Where:
 ### Accounting Treatment of Leases under IFRS 16 / Ind AS 116
 
 #### 1. Balance Sheet Recognition
-Under IFRS 16 / Ind AS 116, operating leases are brought onto the balance sheet:
-* **Right-of-Use (ROU) Asset:** Measured at present value of lease payments + initial direct costs, recorded as a Non-Current Asset.
-* **Lease Liability:** Present value of remaining lease payments discounted at the incremental borrowing rate (IBR), recorded as a Financial Liability.
+Under IFRS 16 / Ind AS 116, operating leases are brought onto the balance sheet for lessees:
+* **Right-of-Use (ROU) Asset:** Measured at present value of lease payments + initial direct costs + restoration estimates, recognized as a Non-Current Asset.
+* **Lease Liability:** Present value of remaining lease payments discounted at the incremental borrowing rate (IBR) or rate implicit in the lease, recognized as a Financial Liability.
 
 #### 2. P&L and Cash Flow Reclassification
-* **P&L Impact:** Operating lease rental expense is replaced by **Depreciation of the ROU Asset** (amortized straight-line) and **Interest Expense on the Lease Liability** (front-loaded). This increases reported EBITDA while leaving Net Income front-loaded negative.
-* **Cash Flow Impact:** Operating cash flow (CFO) increases because principal lease repayments are reclassified to Financing Cash Flows (CFF).
-* **Low-Value Asset Exemption:** The low-value asset exemption is a principle-based assessment based on the asset's value when brand new (illustratively $\sim\$5,000$, such as laptops and office furniture), which may continue to be expensed straight-line.
+* **P&L Impact:** Operating lease rental expense is replaced by **Depreciation of the ROU Asset** (amortized on a straight-line basis over lease term) and **Interest Expense on the Lease Liability** (front-loaded using the effective interest method). This increases reported EBITDA and EBIT while leaving Net Income front-loaded negative in early lease years.
+* **Cash Flow Impact:** Operating cash flow (CFO) increases because principal lease repayments are reclassified to Financing Cash Flows (CFF); interest payments are classified under CFO or CFF per entity accounting policy.
+
+#### 3. Principle-Based Recognition Exemptions
+1. **Short-Term Leases:** Leases with a lease term of 12 months or less at the commencement date that do not contain a purchase option may be recognized as an operating expense on a straight-line basis over the lease term without balance sheet recognition.
+2. **Low-Value Asset Exemption:** Neither IFRS 16 nor Ind AS 116 prescribes an absolute universal monetary ceiling (such as a fixed dollar or rupee limit). Instead, the exemption applies a principle-based assessment evaluated on the absolute value of the underlying asset when brand new, regardless of the lessee's size. Typically, this applies to individual underlying assets such as personal computers, small items of office furniture, and mobile telephones that are not highly dependent on, or highly interrelated with, other assets. Qualifying low-value lease payments are recognized as an expense on a straight-line basis over the lease term.
 
 ---
 

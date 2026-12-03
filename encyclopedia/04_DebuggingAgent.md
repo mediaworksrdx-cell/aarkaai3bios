@@ -338,8 +338,34 @@ for conn in active_connections:
    sudo systemctl status redis-server || sudo systemctl status redis
    ```
    If inactive, restart via `sudo systemctl start redis`.
-2. **Check Bind Address & Protected Mode:**
-   Inspect `/etc/redis/redis.conf`. If connecting from a remote host, ensure `bind 0.0.0.0` is configured and `protected-mode no` or appropriate `requirepass` authentication is set.
+2. **Harden Network Binding, ACLs & Security Perimeter:**
+   * **Do not** bind Redis to `0.0.0.0` or disable protected mode (never set protected mode to disabled/inactive), as exposing unauthenticated Redis instances creates severe remote code execution and key tampering vulnerabilities.
+   * Keep `protected-mode yes` enabled at all times.
+   * Bind Redis exclusively to the local loopback interface or a dedicated internal VPC private IP:
+     ```conf
+     # /etc/redis/redis.conf
+     bind 127.0.0.1 ::1
+     # Or for internal private VPC application clusters:
+     # bind 10.0.4.15
+     protected-mode yes
+     ```
+   * Configure strong password authentication using Redis 6+ Access Control Lists (ACL) or `requirepass`:
+     ```conf
+     requirepass "<StrongRandomlyGeneratedPassword64Bit>"
+     ```
+   * Enable in-transit TLS encryption for all cross-host application connections:
+     ```conf
+     tls-port 6379
+     port 0
+     tls-cert-file /etc/redis/tls/redis.crt
+     tls-key-file /etc/redis/tls/redis.key
+     tls-ca-cert-file /etc/redis/tls/ca.crt
+     tls-auth-clients yes
+     ```
+   * Enforce host-level firewall rules restricting TCP port 6379 strictly to authorized application server subnets:
+     ```bash
+     sudo ufw allow from 10.0.0.0/16 to any port 6379 proto tcp
+     ```
 3. **Resilient Client Connection with Connection Pooling:**
    ```python
    import redis

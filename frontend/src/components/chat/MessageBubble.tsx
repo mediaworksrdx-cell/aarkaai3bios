@@ -20,7 +20,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MODEL_OPTIONS } from '@/styles/theme';
 import { useChatContext } from '@/context/ChatContext';
-import { exportToPdf, exportToWord, exportToMarkdown } from '@/lib/api';
+import { exportToPdf, exportToWord, exportToMarkdown, deriveDocumentTitle } from '@/lib/api';
 import { CodeModeSandboxCard } from './CodeModeSandboxCard';
 
 interface MessageBubbleProps {
@@ -211,27 +211,31 @@ export function MessageBubble({ message, onRetry }: MessageBubbleProps) {
 
   const handleExportPdf = () => {
     setShowExportMenu(false);
+    const docTitle = deriveDocumentTitle(message.content, 'Aarka AI Executive Briefing');
     exportToPdf({
-      title: 'Aarka AI Response',
+      title: docTitle,
       content: message.content,
-      modelUsed: modelInfo?.label || 'Aarka AI',
+      modelUsed: modelInfo?.label || 'Aarka 3.0 Pro',
       timestamp: message.timestamp,
     });
   };
 
   const handleExportWord = () => {
     setShowExportMenu(false);
+    const docTitle = deriveDocumentTitle(message.content, 'Aarka AI Executive Briefing');
     exportToWord({
-      title: 'Aarka AI Response',
+      title: docTitle,
       content: message.content,
-      modelUsed: modelInfo?.label || 'Aarka AI',
+      modelUsed: modelInfo?.label || 'Aarka 3.0 Pro',
       timestamp: message.timestamp,
     });
   };
 
   const handleExportMarkdown = () => {
     setShowExportMenu(false);
-    exportToMarkdown('Aarka_AI_Response', message.content);
+    const docTitle = deriveDocumentTitle(message.content, 'Aarka_AI_Report');
+    const safeFilename = docTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 50);
+    exportToMarkdown(safeFilename, message.content);
   };
 
   return (

@@ -140,7 +140,7 @@ To evaluate cash-based coverage, analysts evaluate:
 
 #### 2. Benchmark Thresholds & Solvency Implications
 * $\\text{ICR} > 3.0x$: Generally safe; indicates comfortable buffer to absorb cyclical revenue downturns.
-* $1.5x \\le \\text{ICR} \\le 2.5x$: Moderate leverage; limits financial flexibility and elevates cost of new debt issuance.
+* $1.5x \\\\le \\text{ICR} \\\\le 2.5x$: Moderate leverage; limits financial flexibility and elevates cost of new debt issuance.
 * $\\text{ICR} < 1.5x$: Elevated default risk; company is vulnerable to rising interest rates or minor operational shocks.
 * $\\text{ICR} < 1.0x$: Distress state; current operating profit is insufficient to cover contractual interest, requiring asset sales, debt refinancing, or equity dilution.
 
@@ -216,7 +216,7 @@ Where:
 
 *Zone Thresholds:*
 * $Z > 2.99$: **Safe Zone** (Low probability of insolvency)
-* $1.81 \\le Z \\le 2.99$: **Grey Zone** (Indeterminate distress risk)
+* $1.81 \\\\le Z \\\\le 2.99$: **Grey Zone** (Indeterminate distress risk)
 * $Z < 1.81$: **Distress Zone** (High probability of bankruptcy within 2 years)
 
 #### 2. Private & Non-Manufacturing Variants
@@ -239,7 +239,7 @@ Under IFRS 16 (effective 1 January 2019) and Ind AS 116 (effective 1 April 2019)
 Lessees may elect optional exemptions from balance sheet capitalization for:
 1. **Short-Term Leases:** Leases with a term of **12 months or less** with no purchase option.
 2. **Low-Value Underlying Assets:** 
-   *Correction of Fixed USD Threshold:* The standard does **not** specify a binding universal statutory \$5,000 threshold. Under IFRS 16 Basis for Conclusions (BC100), low-value assessment is principle-based, evaluating the **value of the asset when brand new** (e.g. personal laptops, office furniture, small IT hardware), regardless of the lessee's overall corporate size.
+   *Correction of Fixed USD Threshold:* The standard does **not** specify a binding universal statutory \\$5,000 threshold. Under IFRS 16 Basis for Conclusions (BC100), low-value assessment is principle-based, evaluating the **value of the asset when brand new** (e.g. personal laptops, office furniture, small IT hardware), regardless of the lessee's overall corporate size.
 
 #### 3. P&L & Cash Flow Statement Effects
 * Operating lease rent expense is replaced by **Depreciation of ROU Asset** (operating expense) and **Interest Expense on Lease Liability** (financing expense).
@@ -253,7 +253,7 @@ Lessees may elect optional exemptions from balance sheet capitalization for:
 #### 1. Core Revenue Translation Mechanics
 For an Indian IT service firm (e.g. TCS, Infosys, Wipro) billing global clients in foreign currencies (primarily USD, EUR, GBP):
 * **Depreciation of the Indian Rupee (INR) means each unit of foreign revenue converts into MORE domestic currency units (INR).**
-* *Example:* If an IT contract bills \$1,000,000:
+* *Example:* If an IT contract bills \\$1,000,000:
   * At USD/INR = ₹80.00: Revenue = ₹8.00 Cr.
   * When INR depreciates to USD/INR = ₹84.00: Revenue = **₹8.40 Cr** ($+₹40\\text{ Lakhs}$ translation gain).
 
@@ -268,7 +268,7 @@ For an Indian IT service firm (e.g. TCS, Infosys, Wipro) billing global clients 
 
 #### 1. Canonical Formula
 The Weighted Average Cost of Capital (WACC) represents a firm's average after-tax cost of capital across all funding sources:
-$$\\text{WACC} = \\left(\\frac{E}{V}\\right) k_e + \\left(\\frac{D}{V}\\right) k_d (1 - T_c) + \\left(\\frac{P}{V}\\right) k_p$$
+$$\\text{WACC} = \\\\\left(\\frac{E}{V}\\right) k_e + \\\\\left(\\frac{D}{V}\\right) k_d (1 - T_c) + \\\\\left(\\frac{P}{V}\\right) k_p$$
 
 Where:
 * $E$: Market value of common equity (Market Capitalization).
@@ -295,6 +295,80 @@ print("Loaded FinanceAgent remediation answers!")
 
 def get_trading_answers() -> dict[int, str]:
     return {
+        1: """### RSI Divergence: Bullish vs Bearish Mechanics & Confirmation
+
+The Relative Strength Index (RSI, 14-period) detects momentum shifts and divergences against underlying asset price action:
+
+#### 1. Regular Bullish Divergence (Reversal from Downside)
+* **Condition:** Price records a **Lower Low (LL)**, while RSI records a **Higher Low (HL)**.
+* **Mechanics:** While price registers a new low due to residual inertia, the velocity and negative momentum of selling have diminished. Bulls are absorbing supply at higher relative momentum levels.
+* **Confirmation:** RSI crosses above 30 out of oversold territory, followed by a candle closing above the divergence pivot high.
+
+#### 2. Regular Bearish Divergence (Reversal from Upside)
+* **Condition:** Price records a **Higher High (HH)**, while RSI records a **Lower High (LH)**.
+* **Mechanics:** While price reaches a fresh peak, buying momentum is decelerating. Fewer buyers participate at higher price levels, signaling buyer exhaustion.
+* **Confirmation:** RSI crosses below 70 out of overbought territory, accompanied by a breakdown below recent swing lows.
+
+#### 3. Hidden Divergences (Trend Continuation)
+* **Hidden Bullish:** Price makes a **Higher Low (HL)** while RSI makes a **Lower Low (LL)** (confirms strong uptrend continuation).
+* **Hidden Bearish:** Price makes a **Lower High (LH)** while RSI makes a **Higher High (HH)** (confirms strong downtrend continuation).""",
+        12: """### Bull Call Spread: Leg Structure, Payoff, and Risk Profile
+
+A Bull Call Spread is a defined-risk, directional debit spread deployed when a trader expects moderate upward price appreciation.
+
+#### 1. Leg Construction
+* **Long Leg:** Buy Lower-Strike Call Option ($K_1$) with premium $C_1$ (typically ATM or slightly ITM).
+* **Short Leg:** Sell Higher-Strike Call Option ($K_2$) with premium $C_2$ (typically OTM), where $K_2 > K_1$.
+* Both legs must have the **same underlying security and identical expiration date**.
+
+#### 2. Payoff Calculations
+* **Net Debit Paid:** $\text{Debit} = C_1 - C_2$ (since $K_1 < K_2$, $C_1 > C_2$).
+* **Maximum Loss:** Limited to the **Net Debit Paid**:
+  $$\text{Max Loss} = C_1 - C_2$$
+  *(Occurs when underlying price $S_T \\le K_1$ at expiration; both calls expire worthless).*
+* **Maximum Profit:** Capped at the difference between strikes minus the net debit:
+  $$\text{Max Profit} = (K_2 - K_1) - (C_1 - C_2)$$
+  *(Occurs when underlying price $S_T \\ge K_2$ at expiration).*
+* **Breakeven Point:**
+  $$\text{Breakeven} = K_1 + \text{Net Debit}$$""",
+        13: """### Iron Condor: 4-Leg Architecture, Payoffs, and Risk Parameters
+
+An Iron Condor is a market-neutral, defined-risk credit strategy designed to profit from range-bound underlying asset consolidation and implied volatility contraction.
+
+#### 1. Four-Leg Construction (Identical Expiry)
+Constructed by combining an Out-of-the-Money Bull Put Spread and an Out-of-the-Money Bear Call Spread:
+* Leg 1 (Long Put): Buy Put at lower strike $K_1$ (premium $P_1$)
+* Leg 2 (Short Put): Sell Put at higher strike $K_2$ (premium $P_2$)
+* Leg 3 (Short Call): Sell Call at lower strike $K_3$ (premium $C_3$)
+* Leg 4 (Long Call): Buy Call at higher strike $K_4$ (premium $C_4$)
+* Strike Order: $K_1 < K_2 < K_3 < K_4$, where current underlying price $S_0$ sits between $K_2$ and $K_3$.
+
+#### 2. Payoff and Risk Formulae
+* **Net Credit Received:** $\text{Net Credit} = (P_2 - P_1) + (C_3 - C_4)$
+* **Maximum Profit:** Limited to the initial **Net Credit Received** (realized when $K_2 \\le S_T \\le K_3$ at expiration; all options expire worthless).
+* **Maximum Loss:** Capped at the wing width minus net credit:
+  $$\\text{Max Loss} = \\max(K_2 - K_1, K_4 - K_3) - \text{Net Credit}$$
+* **Breakeven Points:**
+  $$\text{Lower Breakeven} = K_2 - \text{Net Credit}, \quad \text{Upper Breakeven} = K_3 + \text{Net Credit}$$""",
+        19: """### Bear Put Spread: Leg Architecture and Payoff Structure
+
+A Bear Put Spread is a defined-risk, directional debit spread deployed when a trader anticipates moderate downward asset depreciation.
+
+#### 1. Leg Construction
+* **Long Leg:** Buy Higher-Strike Put Option ($K_2$) with premium $P_2$ (typically ATM or slightly ITM).
+* **Short Leg:** Sell Lower-Strike Put Option ($K_1$) with premium $P_1$ (typically OTM), where $K_2 > K_1$.
+* Both options must share the **same underlying security and identical expiration date**.
+
+#### 2. Payoff Calculations
+* **Net Debit Paid:** $\text{Debit} = P_2 - P_1$ (since $K_2 > K_1$, $P_2 > P_1$).
+* **Maximum Loss:** Strictly limited to the **Net Debit Paid**:
+  $$\text{Max Loss} = P_2 - P_1$$
+  *(Occurs when underlying price $S_T \\ge K_2$ at expiration; both put options expire worthless).*
+* **Maximum Profit:** Capped at the difference between strikes minus the net debit paid:
+  $$\text{Max Profit} = (K_2 - K_1) - (P_2 - P_1)$$
+  *(Occurs when underlying price $S_T \\le K_1$ at expiration).*
+* **Breakeven Point:**
+  $$\text{Breakeven} = K_2 - \text{Net Debit}$$""",
         2: """### MACD (Moving Average Convergence Divergence) Signal Line Crossover Mechanics
 
 #### 1. Indicator Architecture & Formulas
@@ -357,7 +431,7 @@ $$\\text{PCR}_{\\text{Volume}} = \\frac{\\text{Total Put Traded Volume}}{\\text{
 
 #### 1. Theoretical Definition
 Options **Max Pain** (Strike Price of Maximum Option Pain) is the underlying asset price at which the total financial payout to all option holders (call and put buyers) is minimized at expiration:
-$$\\text{Max Pain} = \\arg\\min_{S} \\sum_{i} \\left[ \\text{Call OI}_i \\times \\max(0, S - K_i) + \\text{Put OI}_i \\times \\max(0, K_i - S) \\right]$$
+$$\\text{Max Pain} = \\arg\\min_{S} \\sum_{i} \\\\\left[ \\text{Call OI}_i \\times \\max(0, S - K_i) + \\text{Put OI}_i \\times \\max(0, K_i - S) \\right]$$
 
 #### 2. Step-by-Step Derivation
 1. For every listed strike price $K_i$ in the active expiration series, calculate the intrinsic dollar loss across all strikes assuming the stock expires at $K_i$:
@@ -385,9 +459,12 @@ $$d_1 = \\frac{\\ln(S/K) + (r - q + \\sigma^2/2)T}{\\sigma\\sqrt{T}}, \\quad d_2
    $$\\Gamma = \\frac{e^{-qT} N'(d_1)}{S \\sigma \\sqrt{T}} > 0 \\quad (\\text{Identical and strictly positive for long calls and long puts})$$
 3. **Vega ($\\nu = \\partial V / \\partial \\sigma$):** Sensitivity of option value to a change in implied volatility:
    $$\\nu = S e^{-qT} N'(d_1) \\sqrt{T} > 0 \\quad (\\text{Identical and strictly positive for long calls and long puts})$$
-4. **Theta ($\\Theta = \\partial V / \\partial T$):** Time decay of option value per calendar day:
-   * For standard vanilla options, Theta is **negative** for both long calls and long puts (option loses value as expiration approaches).
-   * Put Theta can rarely become positive only in extreme deep-in-the-money European puts with high interest rates where time value is negative ($K e^{-rT} \\ll K$).
+4. **Theta ($\Theta = \frac{\partial V}{\partial t} = -\frac{\partial V}{\partial \tau}$):** Sensitivity of option value to the passage of calendar time $t$ (where $\tau = T - t$ denotes time to expiration):
+   * **Mathematical Sign Convention:** As calendar time elapses ($dt > 0$), time to expiration declines ($d\tau < 0$). Holding all other parameters constant, long options suffer from time decay. Consequently, under standard Black-Scholes-Merton formulations, **Theta is strictly negative ($\Theta < 0$)** for both long calls and long puts:
+     $$\Theta_{\text{call}} = -\frac{S e^{-q\tau} N'(d_1) \sigma}{2 \sqrt{\tau}} - r K e^{-r\tau} N(d_2) + q S e^{-q\tau} N(d_1)$$
+     $$\Theta_{\text{put}} = -\frac{S e^{-q\tau} N'(d_1) \sigma}{2 \sqrt{\tau}} + r K e^{-r\tau} N(-d_2) - q S e^{-q\tau} N(-d_1)$$
+   * **Desk Convention:** Trading desks quote Theta normalized per calendar day ($\Theta / 365$) or per trading day ($\Theta / 252$) as the expected daily mark-to-market dollar decay. Note: While sensitivity with respect to time-to-maturity ($\partial V / \partial \tau$) is positive ($+\partial V / \partial \tau > 0$), the true time derivative $\Theta = \partial V / \partial t$ is strictly negative.
+   * **Deep-ITM Put Exception:** For deep in-the-money European puts with high risk-free interest rates ($r > 0$) and low volatility, the cash discount drift term $r K e^{-r\tau} N(-d_2)$ can exceed the volatility decay term $-\frac{S N'(d_1)\sigma}{2\sqrt{\tau}}$, yielding a slightly positive Theta (reflecting the time-value penalty of delayed strike cash collection, which cannot be cured early due to European exercise restrictions).
 5. **Rho ($\\rho = \\partial V / \\partial r$):** Sensitivity to changes in the risk-free rate:
    * **Long Call:** $\\rho_c = K T e^{-rT} N(d_2) > 0$
    * **Long Put:** $\\rho_p = -K T e^{-rT} N(-d_2) < 0$
@@ -398,7 +475,7 @@ $$d_1 = \\frac{\\ln(S/K) + (r - q + \\sigma^2/2)T}{\\sigma\\sqrt{T}}, \\quad d_2
 
 #### 1. Analytical Position Sizing Formula
 To protect total trading capital and avoid catastrophic drawdowns, position sizing is strictly derived from per-trade risk tolerance:
-$$\\text{Position Size (Shares)} = \\left\\lfloor \\frac{\\text{Total Account Equity} \\times \\text{Risk Fraction}}{|P_{\\text{entry}} - P_{\\text{stop}}|} \\right\\rfloor$$
+$$\\text{Position Size (Shares)} = \\\\\left\\lfloor \\frac{\\text{Total Account Equity} \\times \\text{Risk Fraction}}{|P_{\\text{entry}} - P_{\\text{stop}}|} \\right\\rfloor$$
 
 Where:
 * **Total Account Equity:** Current net liquidated capital in the trading portfolio.
@@ -478,9 +555,9 @@ Where $P_i$ is the typical trade price ($\\frac{\\text{High} + \\text{Low} + \\t
 
 #### 1. Structural Anatomy
 A valid bullish Hammer candlestick features:
-1. **Small Real Body:** Located at the upper extreme of the candle's total trading range ($|C - O| \\le 0.30 \\times (H - L)$).
-2. **Long Lower Shadow (Wick):** Must be at least **twice the length of the real body** ($(\\min(O, C) - L) \\ge 2 \\times |C - O|$).
-3. **Negligible Upper Shadow:** Little to no upper shadow ($(H - \\max(O, C)) \\le 0.25 \\times |C - O|$).
+1. **Small Real Body:** Located at the upper extreme of the candle's total trading range ($|C - O| \\\\le 0.30 \\times (H - L)$).
+2. **Long Lower Shadow (Wick):** Must be at least **twice the length of the real body** ($(\\min(O, C) - L) \\\ge 2 \\times |C - O|$).
+3. **Negligible Upper Shadow:** Little to no upper shadow ($(H - \\max(O, C)) \\\\le 0.25 \\times |C - O|$).
 
 #### 2. Market Dynamics & Confirmation
 * **Contextual Requirement:** A Hammer is only meaningful following a **preceding downtrend or sell-off into a key technical support zone**.
@@ -526,7 +603,7 @@ Because long options have positive Vega ($\\nu > 0$), a severe drop in implied v
 #### 1. Precise Quantitative Definition
 A **Golden Cross** is strictly defined by the crossover of two moving average curves:
 * **The 50-period Exponential Moving Average crosses above the 200-period Exponential Moving Average:**
-  $$\\text{EMA}_{50, t-1} \\le \\text{EMA}_{200, t-1} \\quad \\text{and} \\quad \\text{EMA}_{50, t} > \\text{EMA}_{200, t}$$
+  $$\\text{EMA}_{50, t-1} \\\\le \\text{EMA}_{200, t-1} \\quad \\text{and} \\quad \\text{EMA}_{50, t} > \\text{EMA}_{200, t}$$
 
 *Clarification of Common Misconception:* A Golden Cross is **NOT** defined by whether price is above or below an average. It is strictly the dynamic mathematical intersection of the shorter-term trendline (50 EMA) moving above the long-term trendline (200 EMA).
 
@@ -542,9 +619,9 @@ A **Golden Cross** is strictly defined by the crossover of two moving average cu
 #### 1. Formula & Monotonic Non-Reversing Invariant
 A protective trailing stop must strictly be monotonic (it can never widen or move against the trader's position):
 * **Long Position Trailing Stop:**
-  $$\\text{Stop}_t = \\max\\left(\\text{Stop}_{t-1}, \\; \\text{Highest Close or High since entry} - k \\times \\text{ATR}_{14, t}\\right)$$
+  $$\\text{Stop}_t = \\max\\\\\left(\\text{Stop}_{t-1}, \\; \\text{Highest Close or High since entry} - k \\times \\text{ATR}_{14, t}\\right)$$
 * **Short Position Trailing Stop:**
-  $$\\text{Stop}_t = \\min\\left(\\text{Stop}_{t-1}, \\; \\text{Lowest Close or Low since entry} + k \\times \\text{ATR}_{14, t}\\right)$$
+  $$\\text{Stop}_t = \\min\\\\\left(\\text{Stop}_{t-1}, \\; \\text{Lowest Close or Low since entry} + k \\times \\text{ATR}_{14, t}\\right)$$
 Where $k$ is the ATR multiplier (typically $2.0$ to $3.0$).
 
 #### 2. Calculation Protocol
@@ -597,6 +674,50 @@ Every single open contract involves **both a buyer and a seller**. Therefore, Op
 
 def get_coding_answers() -> dict[int, str]:
     return {
+        1: f"""### Production-Grade Thread-Safe LRU Cache Using `collections.OrderedDict`
+
+```python
+{cs.LRU_CACHE_CODE}
+```
+
+#### Key Architecture & Concurrency Safeguards
+1. **Capacity Validation:** Strictly raises `ValueError` if `capacity <= 0`.
+2. **Sentinel / Status Support:** `get_with_status(key)` safely distinguishes between an absent key and a key whose stored value is `None`.
+3. **Automatic Eviction:** When `len > capacity`, `popitem(last=False)` pops the oldest item in $O(1)$ amortized time without raising exceptions.""",
+
+        2: f"""### Binary Search with Strict Loop Invariants & $O(\\log n)$ Complexity
+
+```python
+{cs.BINARY_SEARCH_CODE}
+```
+
+#### Verification & Boundary Invariants
+1. **Empty Sequence:** `len(arr) == 0` initializes `right = -1`, `left <= right` is immediately `False`, returning `-1`.
+2. **Single Element:** If `len(arr) == 1`, tests `mid = 0`. Correctly returns `0` if match, `-1` otherwise.
+3. **Boundary Targets:** Matches targets at index `0` and index `n-1` cleanly without index out of bounds.""",
+
+        3: f"""### Automatic Retry Decorator with Exponential Backoff & Full Jitter
+
+```python
+{cs.RETRY_DECORATOR_CODE}
+```
+
+#### Key Architecture & Resilience Safeguards
+1. **Full Jitter:** Mitigates the "thundering herd" problem by spreading retries uniformly between 0 and the exponential cap.
+2. **`functools.wraps`:** Preserves target function metadata, docstrings, and signature introspection.
+3. **Exception Filtering:** Allows caller to specify precise tuples of retryable exceptions, letting fatal errors raise immediately.""",
+
+        4: f"""### Thread-Safe Singleton Pattern Supporting Subclasses & Reentrant Locks
+
+```python
+{cs.SINGLETON_CODE}
+```
+
+#### Key Architecture & Concurrency Safeguards
+1. **Subclass Independence:** Instances are keyed by `cls` in the metaclass `_instances` dictionary, ensuring distinct subclasses never collide.
+2. **Double-Checked Locking:** Minimizes lock acquisition overhead after the singleton instance has been created.
+3. **One-Time Initialization:** Executes initialization only upon instance creation.""",
+
         5: f"""### Production-Grade FastAPI Bearer Token Authentication & Sliding Rate Limiter
 
 ```python
@@ -608,6 +729,38 @@ def get_coding_answers() -> dict[int, str]:
 2. **Standard HTTPBearer Dependency:** Plugs natively into FastAPI OpenAPI schema and documentation.
 3. **Sliding-Window Rate Limiting:** Enforces maximum request limits per rolling 60-second window, returning standard `429 Too Many Requests` with `Retry-After` header.""",
 
+        6: f"""### Production Trie (Prefix Tree) Data Structure with Clean Search & StartsWith
+
+```python
+{cs.TRIE_CODE}
+```
+
+#### Key Architecture & Edge Invariants
+1. **Zero Duplicate Implementations:** Contains one clean, robust `Trie` implementation with zero malformed secondary helper functions.
+2. **Prefix Invariant:** `startsWith("")` correctly returns `True` for non-empty trees.
+3. **Sub-string Non-matches:** Searching for `"app"` when only `"apple"` exists returns `search = False` and `startsWith = True`.""",
+
+        7: f"""### Robust JSON Configuration Parser with Strict Schema Validation
+
+```python
+{cs.JSON_SCHEMA_CODE}
+```
+
+#### Key Architecture & Error Handling
+1. **Two-Stage Validation:** Distinguishes syntax errors (`json.JSONDecodeError`) from semantic schema violations (`jsonschema.ValidationError`).
+2. **Schema Integrity:** Catches invalid schema configurations via `jsonschema.SchemaError`.
+3. **Precise Path Reporting:** Reports exact nested key path where the validation failed.""",
+
+        8: f"""### Merge Sort Algorithm with Guaranteed Stability & $O(n \\log n)$ Time
+
+```python
+{cs.MERGE_SORT_CODE}
+```
+
+#### Key Architecture & Algorithmic Invariants
+1. **Two-Pointer Merge:** Avoids `pop(0)` (which incurs $O(n)$ element shifting per pop); uses index pointers `i, j` for true $O(n)$ merge.
+2. **Stability Guarantee:** Uses `<=` when comparing `left_sorted[i] <= right_sorted[j]` to preserve original order of equivalent keys.""",
+
         9: f"""### Async Task Queue Consumer with `asyncio.Queue` & Graceful Shutdown
 
 ```python
@@ -618,6 +771,17 @@ def get_coding_answers() -> dict[int, str]:
 1. **Bounded Queue Worker Pool:** Manages fixed worker coroutines pulling tasks via `await queue.get()`.
 2. **Explicit Task Completion:** Uses `try...finally` with `queue.task_done()` to ensure `queue.join()` unblocks accurately.
 3. **Sentinel Termination:** Injects unique sentinel objects to gracefully terminate worker loops without unhandled cancellation exceptions.""",
+
+        10: f"""### Pure Python Token-Bucket Rate Limiter with Concurrency Locking
+
+```python
+{cs.TOKEN_BUCKET_CODE}
+```
+
+#### Key Architecture & Algorithmic Safeguards
+1. **Thread-Safe State Mutation:** All token refills and acquisitions execute inside a `threading.Lock()` context.
+2. **Monotonic Clock:** Computes elapsed time via `time.monotonic()` to guard against system clock adjustments.
+3. **Boundary Invariants:** Enforces strictly positive capacity and refill rates, clamping maximum tokens at `capacity`.""",
 
         11: f"""### Production Multi-Stage Dockerfile with Non-Root Security Account
 
@@ -640,6 +804,16 @@ def get_coding_answers() -> dict[int, str]:
 1. **Bubble-Down Loop Invariant:** Whenever a swap occurs with the smallest child, `index = smallest` is immediately updated. This prevents infinite loops and guarantees logarithmic $O(\\log n)$ heap restoration.
 2. **Type Safety & Peek:** Provides safe `peek()` returning `None` on empty heap, and raises explicit `IndexError` on invalid `pop()`.""",
 
+        13: f"""### Recursive Deep Copy Function with Cyclic Graph Detection
+
+```python
+{cs.DEEP_COPY_CODE}
+```
+
+#### Key Architecture & Invariants
+1. **Cycle Detection:** Maintains a `memo` dictionary mapping `id(obj)` to new objects, preventing infinite recursion on self-referencing lists or dicts.
+2. **Structural Equivalence:** Recreates identical collection types, ensuring nested tuples remain immutable and nested lists remain independent.""",
+
         14: f"""### Dijkstra's Shortest Path Algorithm with Priority Queue & Adjacency List
 
 ```python
@@ -648,8 +822,50 @@ def get_coding_answers() -> dict[int, str]:
 
 #### Key Architecture & Algorithmic Bounds
 1. **Asymptotic Complexity:** Operates in $O((V + E) \\log V)$ using `heapq` priority queue.
-2. **Negative Weight Guard:** Validates and rejects negative edge weights with explicit `ValueError` (Dijkstra requires non-negative weights; use Bellman-Ford for negative weights).
+2. **Negative Weight Guard:** Validates and rejects negative edge weights with explicit `ValueError`.
 3. **Path Reconstruction:** Returns both optimal distance and ordered sequence of traversed nodes.""",
+
+        15: f"""### Replay-Resistant HMAC-SHA256 Request Signer & Nonce Verifier
+
+```python
+{cs.HMAC_NONCE_CODE}
+```
+
+#### Key Architecture & Concurrency Safeguards
+1. **Message Binding:** Binds HTTP method, URL path, timestamp, nonce, and raw request payload into canonical signature string.
+2. **Replay Defense:** Atomic nonce storage under `threading.Lock()` blocks concurrent replay attacks.
+3. **Timing-Attack Resistance:** Uses `hmac.compare_digest` for constant-time comparison.""",
+
+        16: f"""### Thread-Safe Event-Driven Pub/Sub EventBus with Exception Isolation
+
+```python
+{cs.EVENT_BUS_CODE}
+```
+
+#### Key Architecture & Concurrency Safeguards
+1. **Thread-Safe RLock:** Ensures thread-safe mutation during concurrent `subscribe` and `publish` calls.
+2. **Snapshot Dispatch:** Handlers are copied to a local list before execution, allowing subscribers to safely unsubscribe within their own callback.
+3. **Error Isolation:** Individual subscriber exceptions are trapped and logged without terminating dispatch to remaining listeners.""",
+
+        17: f"""### Memory-Efficient Generator for Streaming 10GB CSV Files in Chunks
+
+```python
+{cs.LARGE_CSV_CODE}
+```
+
+#### Key Architecture & Performance Bounds
+1. **Constant Memory Profile:** Reads line-by-line using Python's buffered file iterator with $O(\text{{chunk\\_size}})$ memory footprint.
+2. **Dialect & Header Preservation:** `csv.DictReader` automatically parses header schemas on row 1 and emits structured dicts.""",
+
+        18: f"""### Thread-Safe Bounded Circular Ring Buffer with Monotonic Timeout Deadlines
+
+```python
+{cs.CIRCULAR_BUFFER_CODE}
+```
+
+#### Key Architecture & Concurrency Safeguards
+1. **Sentinel Value Preservation:** `_EMPTY = object()` allows `None` to be safely stored and retrieved as a valid item.
+2. **Spurious Wakeup Protection:** Computes `remaining = deadline - time.monotonic()` inside the `while` loop, preventing timeout reset on intermediate wakeups.""",
 
         19: f"""### Parameterized SQL Query Builder with Injection Prevention & Binding Guards
 
@@ -660,7 +876,17 @@ def get_coding_answers() -> dict[int, str]:
 #### Key Architecture & Security Safeguards
 1. **Zero String Interpolation:** SQL statements and value parameters are strictly separated; values are passed as parameterized DB-API tuple bindings (`?`).
 2. **Identifier Allow-Listing:** Table and column names are validated against strict regex `^[a-zA-Z_][a-zA-Z0-9_]*$` to block identifier injection.
-3. **Operator Allow-Listing:** Restricts operators to vetted set (`=`, `!=`, `<`, `>`, `LIKE`, `IS`, etc.)."""
+3. **Operator Allow-Listing:** Restricts operators to vetted set (`=`, `!=`, `<`, `>`, `LIKE`, `IS`, etc.).""",
+
+        20: f"""### Binary Tree Level-Order Traversal (BFS) Using `collections.deque`
+
+```python
+{cs.LEVEL_ORDER_BFS_CODE}
+```
+
+#### Key Architecture & Edge Invariants
+1. **Level-Batch Processing:** Measures `level_size = len(queue)` at the start of each iteration, ensuring nodes of depth $d$ are completely processed before depth $d+1$.
+2. **Edge Cases:** Handles empty root (`None`) returning `[]`, single root returning `[[val]]`, and skewed subtrees correctly."""
     }
 
 
@@ -791,7 +1017,7 @@ def get_pipeline_answers() -> dict[int, str]:
 ```
 
 #### Verification & Invariants
-- Strictly raises `ValueError` when initial principal $\\le 0$, final value $< 0$, or duration $\\le 0$.
+- Strictly raises `ValueError` when initial principal $\\\\le 0$, final value $< 0$, or duration $\\\\le 0$.
 - Rejects negative baseline principals and zero-division states cleanly."""
     }
 
@@ -804,13 +1030,22 @@ print("Loaded Coding, Debugging, Coder, and Pipeline remediation answers!")
 def get_reasoner_answers() -> dict[int, str]:
     return {
         1: ls.solve_twelve_coins(),
+        2: ls.solve_race_position(),
+        3: ls.solve_clock_angle(),
         4: ls.solve_river_crossing(),
+        5: ls.solve_father_son_ages(),
+        6: ls.solve_coin_flips_probability(),
         7: ls.solve_medical_test_bayes(),
+        8: ls.solve_socks_drawer_pigeonhole(),
         9: ls.solve_knights_and_knaves(),
         10: ls.solve_water_jug(),
+        11: ls.solve_water_lilies_doubling(),
+        12: ls.solve_monty_hall(),
+        13: ls.solve_prisoners_dilemma(),
         14: ls.solve_nine_balls(),
         15: ls.solve_average_speed(),
         16: ls.solve_leap_year("january 1 leap year monday"),
+        17: ls.solve_poker_flush_vs_straight(),
         18: ls.solve_train_and_fly("Two trains 100 miles apart travel toward each other at 50 mph each. A fly flies back and forth between them at 75 mph until they collide. What total distance does the fly travel?"),
         19: ls.solve_birthday_paradox("Why is there a greater than 50% probability that at least two people share a birthday in a group of just 23 people?"),
         20: ls.solve_coin_change("What is the minimum number of coins needed to make 63 cents using standard US coin denominations (1, 5, 10, 25 cents)?")

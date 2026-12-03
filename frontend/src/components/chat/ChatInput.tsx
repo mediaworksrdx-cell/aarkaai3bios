@@ -1,53 +1,13 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { ArrowUp, Square, Sparkles, ArrowRight, Plus, Mic, MicOff, X, FileText } from 'lucide-react';
+import { ArrowUp, Square, Sparkles, ArrowRight, Mic, MicOff } from 'lucide-react';
 import { ModelSwitcher } from './ModelSwitcher';
 import { EffortLevel, ToolApprovalRequest, CandidateFinanceStrategy } from '@/types';
 import { SKILL_CATEGORIES } from '@/components/skills/SkillsModal';
 import { isTerminalCommand, detectSubmissionApproval } from '@/lib/commandDetection';
 import { FloatingApprovalDrawer } from './FloatingApprovalDrawer';
 import { useChatContext } from '@/context/ChatContext';
-
-export interface AttachedFile {
-  id: string;
-  file: File;
-  name: string;
-  size: number;
-  type: string;
-  previewUrl?: string;
-  textContent?: string;
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function isTextLikeFile(file: File): boolean {
-  if (file.type.startsWith('text/')) return true;
-  const name = file.name.toLowerCase();
-  const textExtensions = [
-    '.txt', '.md', '.json', '.csv', '.py', '.ts', '.tsx', '.js', '.jsx',
-    '.html', '.css', '.scss', '.yaml', '.yml', '.xml', '.sql', '.sh',
-    '.bash', '.env', '.log', '.rs', '.go', '.java', '.c', '.cpp', '.h'
-  ];
-  return textExtensions.some((ext) => name.endsWith(ext));
-}
-
-const readTextFileContent = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    if (file.size > 500 * 1024) {
-      resolve(`[File content omitted: ${file.name} is larger than 500KB]`);
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => resolve((reader.result as string) || '');
-    reader.onerror = () => reject(reader.error);
-    reader.readAsText(file);
-  });
-};
 
 const ALL_SKILLS = SKILL_CATEGORIES.flatMap((cat) =>
   cat.skills.map((s) => ({
@@ -81,10 +41,8 @@ export function ChatInput({
   const [dismissedMention, setDismissedMention] = useState(false);
   const [pendingCommand, setPendingCommand] = useState<string | null>(null);
   const [pendingApproval, setPendingApproval] = useState<ToolApprovalRequest | null>(null);
-  const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const [isListening, setIsListening] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
   const inputRef = useRef(input);
   const baseTextRef = useRef('');
@@ -156,7 +114,7 @@ export function ChatInput({
   };
 
   const effectiveInput = input || (textareaRef.current ? textareaRef.current.value : '');
-  const hasContent = Boolean(effectiveInput.trim()) || attachedFiles.length > 0;
+  const hasContent = Boolean(effectiveInput.trim());
 
   // Cleanup object URLs and speech recognition on unmount
   useEffect(() => {
@@ -168,11 +126,6 @@ export function ChatInput({
           // ignore
         }
       }
-      attachedFiles.forEach((af) => {
-        if (af.previewUrl) {
-          URL.revokeObjectURL(af.previewUrl);
-        }
-      });
     };
   }, []);
 
@@ -278,67 +231,6 @@ export function ChatInput({
     }
   };
 
-  const handleFileClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-
-    const newAttachments: AttachedFile[] = [];
-
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      const isImg = file.type.startsWith('image/');
-      let previewUrl: string | undefined;
-
-      if (isImg && typeof window !== 'undefined') {
-        try {
-          previewUrl = URL.createObjectURL(file);
-        } catch {
-          // ignore
-        }
-      }
-
-      let textContent: string | undefined;
-      if (isTextLikeFile(file)) {
-        try {
-          textContent = await readTextFileContent(file);
-        } catch (err) {
-          console.warn('Failed to read file content:', err);
-        }
-      }
-
-      newAttachments.push({
-        id: `file-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
-        file,
-        name: file.name,
-        size: file.size,
-        type: file.type || 'application/octet-stream',
-        previewUrl,
-        textContent,
-      });
-    }
-
-    setAttachedFiles((prev) => [...prev, ...newAttachments]);
-
-    // Reset input element value so the same file can be re-attached if removed
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  };
-
-  const removeAttachedFile = (id: string) => {
-    setAttachedFiles((prev) => {
-      const target = prev.find((f) => f.id === id);
-      if (target?.previewUrl) {
-        URL.revokeObjectURL(target.previewUrl);
-      }
-      return prev.filter((f) => f.id !== id);
-    });
-  };
-
   const handleCancelApproval = () => {
     setPendingApproval(null);
     setPendingCommand(null);
@@ -387,46 +279,19 @@ export function ChatInput({
 
   const handleSubmit = () => {
     const textToSend = effectiveInput.trim();
-    if ((!textToSend && attachedFiles.length === 0) || isStreaming) return;
+    if (!textToSend || isStreaming) return;
 
     // Intent detection step: intercept commands, file edits, and finance strategies before execution
-    // Interception applies only if user submitted pure text without attachments
-    if (textToSend && attachedFiles.length === 0) {
-      try {
-        const interceptedApproval = detectSubmissionApproval(textToSend, selectedModel);
-        if (interceptedApproval) {
-          console.log('[Aarka Intent Intercepted]', interceptedApproval);
-          setPendingCommand(textToSend);
-          setPendingApproval(interceptedApproval);
-          return;
-        }
-      } catch (err) {
-        console.warn('[Aarka Intent Interception Warning]', err);
+    try {
+      const interceptedApproval = detectSubmissionApproval(textToSend, selectedModel);
+      if (interceptedApproval) {
+        console.log('[Aarka Intent Intercepted]', interceptedApproval);
+        setPendingCommand(textToSend);
+        setPendingApproval(interceptedApproval);
+        return;
       }
-    }
-
-    // Format message with any attached files
-    let finalMessage = textToSend;
-    if (attachedFiles.length > 0) {
-      const fileHeaders: string[] = [];
-      attachedFiles.forEach((af) => {
-        if (af.textContent !== undefined) {
-          fileHeaders.push(`[Attached File: ${af.name} (${formatFileSize(af.size)})]\n\`\`\`\n${af.textContent}\n\`\`\``);
-        } else {
-          fileHeaders.push(`[Attached ${af.type.startsWith('image/') ? 'Photo' : 'File'}: ${af.name} (${formatFileSize(af.size)})]`);
-        }
-      });
-
-      const attachmentsBlock = fileHeaders.join('\n\n');
-      finalMessage = textToSend ? `${attachmentsBlock}\n\n${textToSend}` : attachmentsBlock;
-
-      // Clean up object URLs
-      attachedFiles.forEach((af) => {
-        if (af.previewUrl) {
-          URL.revokeObjectURL(af.previewUrl);
-        }
-      });
-      setAttachedFiles([]);
+    } catch (err) {
+      console.warn('[Aarka Intent Interception Warning]', err);
     }
 
     // Stop voice recognition if currently active upon submit
@@ -439,15 +304,13 @@ export function ChatInput({
     setIsListening(false);
     baseTextRef.current = '';
 
-    // Normal conversational text flow
-    onSend(finalMessage);
     setInput('');
-    setDismissedMention(false);
     if (textareaRef.current) {
       textareaRef.current.value = '';
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.overflowY = 'hidden';
     }
+    onSend(textToSend);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -549,50 +412,6 @@ export function ChatInput({
 
         {/* Input Area Card */}
         <div className="flex flex-col bg-[var(--bg-secondary)] border border-[var(--border)] rounded-2xl shadow-[var(--shadow-lg)] focus-within:border-[var(--border-accent)] focus-within:shadow-[var(--shadow-float)] transition-all duration-200 p-2 sm:p-3">
-          {/* Attached Files Preview Strip */}
-          {attachedFiles.length > 0 && (
-            <div
-              className="flex flex-wrap gap-2 mb-2 pb-2 border-b border-[var(--border)]/40 max-h-36 overflow-y-auto px-1"
-              data-testid="attached-files-container"
-            >
-              {attachedFiles.map((af) => {
-                const isImg = Boolean(af.previewUrl);
-                return (
-                  <div
-                    key={af.id}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--border)] text-xs text-[var(--text-primary)] group shadow-sm transition-all"
-                    data-testid={`attachment-chip-${af.id}`}
-                  >
-                    {isImg ? (
-                      <img
-                        src={af.previewUrl}
-                        alt={af.name}
-                        className="w-6 h-6 object-cover rounded-md border border-[var(--border)]"
-                      />
-                    ) : (
-                      <FileText className="w-4 h-4 text-[var(--accent-primary)] flex-shrink-0" />
-                    )}
-                    <span className="font-medium max-w-[140px] truncate" title={af.name}>
-                      {af.name}
-                    </span>
-                    <span className="text-[10px] text-[var(--text-tertiary)] font-mono">
-                      {formatFileSize(af.size)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => removeAttachedFile(af.id)}
-                      className="text-[var(--text-tertiary)] hover:text-red-400 p-0.5 rounded-full hover:bg-[var(--bg-primary)] transition-colors cursor-pointer"
-                      title="Remove attachment"
-                      data-testid={`remove-attachment-${af.id}`}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
           {/* Textarea */}
           <textarea
             ref={textareaRef}
@@ -640,29 +459,6 @@ export function ChatInput({
                 onEffortChange={onEffortChange}
                 direction="up"
               />
-
-              {/* Hidden File Input for Attachments */}
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept="image/*,.pdf,.doc,.docx,.txt,.csv,.json,.py,.ts,.tsx,.js,.jsx,.html,.css,.md,.log,.xml,.yaml,.yml"
-                onChange={handleFileChange}
-                className="hidden"
-                data-testid="chat-file-input"
-              />
-
-              {/* Attach '+' Button */}
-              <button
-                type="button"
-                onClick={handleFileClick}
-                className="h-8 px-2.5 flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] bg-[var(--bg-primary)]/50 border border-[var(--border)] rounded-lg transition-colors cursor-pointer shadow-xs"
-                title="Attach photos or files (+)"
-                data-testid="attach-files-button"
-              >
-                <Plus className="w-4 h-4 text-[var(--text-secondary)] hover:text-[var(--text-primary)]" />
-                <span className="hidden sm:inline text-[11px] font-medium">Attach</span>
-              </button>
 
               {/* Microphone Voice-to-Text Button */}
               <button

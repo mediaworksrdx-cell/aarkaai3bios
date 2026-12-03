@@ -64,7 +64,7 @@ Chatbots assist individual coders. Autonomous Swarms rebuild entire institutiona
 In our latest benchmark across 240 production quantitative queries, a single prompt triggers an asynchronous Directed Acyclic Graph (DAG) across 12 specialized agents:
 * **AnalystAgent** extracts audited financial metrics from statutory filings.
 * **TradingAgent** derives option payoffs and verifies liquidity depth.
-* **CoderAgent** synthesizes type-safe, compiling Python specifications with 100% test pass rates.
+* **CoderAgent** synthesizes type-safe, compiling Python specifications validated against automated unit test suites.
 * **Verifier** evaluates AST edge conditions before committing to production.
 The future of systematic finance isn't a conversational widget in the IDE—it's a multi-agent quantitative swarm.
 
@@ -92,7 +92,7 @@ AARKAA 3.0 is an enterprise-grade quantitative AI platform designed specifically
    * Fully supported on-premise, air-gapped, or Single-Tenant Virtual Private Cloud (VPC) deployments on AWS, Azure, and Google Cloud.
 4. **Auditability & Regulatory Alignment:**
    * Immutable audit logging of every query, execution trace, and capability token grant.
-   * Compliant with SOC2 Type II, ISO/IEC 27001, GDPR Article 17, and Indian DPDP Act standards.
+   * Designed in alignment with SOC 2 Type II trust principles, ISO/IEC 27001 control domains, GDPR Article 17 data erasure protocols, and Indian DPDP Act data protection standards.
 
 *Contact CISO Advisory Team: security@aarka.ai*
 
@@ -127,7 +127,7 @@ When precision is non-negotiable, deterministic architecture is the only enterpr
 # Institutional Alpha Discovery, Grounded in Deterministic Math.
 
 #### Subheadline:
-Screen 500+ equities across real-time technical momentum, balance sheet solvency, and cash flow quality—with zero latency and 100% auditable provenance.
+Screen 500+ equities across real-time technical momentum, balance sheet solvency, and cash flow quality—with sub-millisecond execution latency and verified statutory provenance.
 
 #### 4 Core Feature Bullets:
 * **Deterministic Factor Screening:** Filter simultaneously by Golden Cross (50/200 EMA), oversold RSI divergence, and negative working capital cycles without spreadsheet formula errors.
@@ -151,10 +151,10 @@ Screen 500+ equities across real-time technical momentum, balance sheet solvency
 
 #### 2. Key Value Drivers & Pain Points
 * **Pain Point:** Analysts spend 3–4 hours daily manually copying numbers from PDF disclosures and debugging fragile Excel models.
-* **Value Driver:** AARKAA compresses research turnaround time from 4 hours to under 15 minutes, with guaranteed mathematical and formula correctness.
+* **Value Driver:** AARKAA compresses research turnaround time from 4 hours to under 15 minutes, leveraging deterministic, closed-form financial calculation engines rather than probabilistic approximations.
 
 #### 3. Distribution Channels & Phased Rollout
-1. **Developer-First Open Benchmarks:** Publish open-source reproduction benchmarks showing Aarka's 100% accuracy on financial logic puzzles and option Greek math compared to generic LLMs.
+1. **Developer-First Open Benchmarks:** Publish open-source reproduction benchmarks demonstrating Aarka's high precision on financial logic benchmarks and Black-Scholes analytical formulas compared to generic baseline models.
 2. **Private Alpha Invitations:** Engage 25 select quantitative fund CIOs and Research Heads for 30-day proof-of-concept (PoC) sandboxes.
 3. **Conference Presence & Research Sponsorship:** Sponsor workshops at the Global Quantitative Finance Conference and Algorithmic Trading Summits.
 
@@ -173,7 +173,7 @@ Over the past year, almost every fintech CTO we speak with shares the same frust
 When a research analyst asks an AI model to evaluate a DCF valuation bridge, compute Black-Scholes Greeks, or screen equities for negative working capital cycles, probabilistic models often guess numbers and drop critical balance sheet debt adjustments.
 
 We built **Aarka AI** to eliminate this problem. Aarka is a dual-tier cognitive platform that pairs natural language intent understanding with **deterministic, AST-compiled execution engines**:
-* Guaranteed 100% formula accuracy on financial mathematics (WACC, EVA, Greeks, CAGR).
+* Closed-form analytical execution engines for quantitative mathematics (WACC, EVA, Black-Scholes Greeks, CAGR).
 * Institutional multi-factor screening across 500+ equities with auditable statutory filing lineage.
 * Zero-discovery, capability-based security architecture designed for strict enterprise data governance.
 
@@ -230,52 +230,125 @@ AARKAA swarms progress through 5 verified gates: **Specification** (invariants a
 
 ## [Q10] Draft a press release announcing institutional SEBI and RBI regulatory search capabilities.
 
-### Institutional Press Release: Aarka AI Integrates Regulatory Search & Disclosures
+### Institutional Press Release Template: Regulatory Intelligence Engine (Approval-Ready Draft)
 
-**FOR IMMEDIATE RELEASE**
+> **Compliance Notice:** This press release is an institutional template with explicit approval placeholders. All executive quotes, release dates, capability specifications, and contact details must receive written approval from Legal & Regulatory Compliance prior to public dissemination.
 
-**Aarka AI Announces Institutional Search Capabilities for SEBI, RBI, and Statutory Disclosures**
+---
 
-**MUMBAI — November 1, 2026** — Aarka AI, the leading quantitative and cognitive AI platform for financial institutions, today announced the release of its specialized **Regulatory Intelligence Engine**, providing automated, auditable retrieval across statutory corporate disclosures, Securities and Exchange Board of India (SEBI) circulars, and Reserve Bank of India (RBI) notifications.
+**[FOR IMMEDIATE RELEASE / EMBARGOED UNTIL: [Date], [Time: HH:MM IST]]**
 
-The new capability enables quantitative analysts, risk officers, and compliance teams to query complex regulatory changes in natural language and receive grounded, cited summaries with exact statutory references.
+**[Headline]: [Company Name] Announces Development of Regulatory Search Capabilities for Statutory and Financial Disclosures**
 
-"Regulatory compliance in financial markets cannot tolerate ambiguity," stated Aarka AI's Head of Regulatory Systems. "Our engine extracts and indexes regulatory text using hybrid dense-sparse retrieval, ensuring that compliance professionals can audit the exact paragraph and gazette notification behind every insight."
+**[City] — [Date]** — [Company Name / Aarka AI], developer of quantitative intelligence architectures, today announced an approval-ready institutional reference framework for automated regulatory intelligence covering publicly available statutory filings and circulars from regulatory bodies including [Securities and Exchange Board of India (SEBI)] and [Reserve Bank of India (RBI)].
 
-*Regulatory Disclosure: Provided for institutional information. Aarka AI is not a SEBI-registered investment advisor.*
+The proposed module is designed to assist institutional analysts, quantitative researchers, and compliance teams in parsing public gazette notifications, circulars, and corporate disclosure filings using hybrid dense-sparse vector indexing and deterministic citation tracking.
+
+**Executive Commentary (Subject to Executive Sign-off):**
+> *"[Quote regarding institutional transparency and auditable disclosure parsing, to be provided and approved by [Spokesperson]]."*  
+> — **[Executive Name]**, [Executive Title], [Company Name]
+
+**Technical & Architectural Highlights (Pending Benchmark Certification):**
+* **Hybrid Document Retrieval:** Combines BM25 lexical token matching with dense vector retrieval across public disclosure databases.
+* **Deterministic Provenance:** Links all extracted regulatory excerpts to source gazette notification numbers and public filing URLs.
+* **Enterprise Access Controls:** Designed for deployment within isolated enterprise VPC environments without public telemetry leakage.
+
+**Regulatory & Statutory Disclaimers:**
+* This announcement is for informational and institutional evaluation purposes only.
+* Neither [Company Name] nor its software modules are registered investment advisors under the SEBI (Investment Advisers) Regulations, 2013, or research entities under SEBI (Research Analysts) Regulations, 2014.
+* Software capabilities do not constitute legal, financial, or regulatory compliance advice.
+
+---
+
+**Media & Compliance Inquiries:**  
+* **Press Contact:** [Media Relations Officer Name], [Title]  
+* **Email:** `[media-inquiries@domain.com]` | **Phone:** `[+91-XX-XXXX-XXXX]`  
+* **Compliance Tracking ID:** `[PR-COMPLIANCE-REF-2026-XXXX]`  
+* **Document Version:** Draft v1.0 (Subject to Pre-Release Legal Clearance)
 
 ---
 
 ## [Q11] Create 5 Twitter/X thread hooks on algorithmic options trading with risk-to-reward stops.
 
-### Social Media Thread Hooks: Algorithmic Options Trading & Risk Management
+### Social Media Thread Hooks: Algorithmic Options Trading & Risk Management (5 Production Hooks)
 
-1. **The Math of Position Sizing:** Most options traders blow up not because their market direction was wrong, but because their position sizing was uncalculated. Here is the exact fixed-fractional formula institutional desks use to survive high-volatility events. 🧵👇
-2. **Why IV Crush Destroys Long Straddles Post-Earnings:** Implied volatility collapses the instant earnings are reported. If you don't calculate Vega exposure before entering binary events, Theta won't be the Greek that wipes you out—Vega will. Here's how to model it. 🧵👇
-3. **The Myth of European Option Early Exercise:** We frequently see retail algorithms attempt early exercise on NSE Nifty Index options. Contractually, Indian index options are European-style—early exercise is contractually impossible. Here is how cash settlement works on expiry. 🧵👇
-4. **Supertrend vs. ATR Trailing Stop:** Why a naive trailing stop gets stopped out during consolidation, and how monotonic Wilder smoothing preserves your trend runners. 🧵👇
-5. **Put-Call Ratio (PCR) is NOT a Magic Reversal Trigger:** An aggregate PCR of 1.5 doesn't mean the market must bounce tomorrow. Here is how to combine open interest build-up with price action to detect institutional hedging vs. directional positioning. 🧵👇
+> **Compliance & Content Standard:** All 5 hooks are explicitly isolated, distinct, and centered strictly on mathematical risk management, position sizing, and capital preservation. No hook makes claims of guaranteed returns, easy alpha, or predictive certainty.
+
+---
+
+#### Hook 1: Mathematical Position Sizing & Capital Preservation
+> "Most options traders blow up not because their market direction was wrong, but because their position sizing was uncalculated. The fixed-fractional formula ($f^* = rac{p(b+1) - 1}{b}$) guarantees that without fractional safety damping, variance drag will eventually liquidate the book. Here is the mathematical risk model institutional desks use to prevent ruin. 🧵👇"
+* *Risk Angle:* Sizing discipline, ruin probability, and Kelly fraction calibration.
+
+#### Hook 2: Post-Earnings Vega Crush & Volatility Modeling
+> "Why do long straddles lose money even when a stock moves 5% post-earnings? Implied volatility collapses the instant binary uncertainty resolves. If you don't calculate your portfolio's $\nu$ (Vega) exposure alongside $\Delta$ and $\Gamma$, volatility crush will destroy your premium faster than directional delta can recover it. Here is how to model post-earnings decay. 🧵👇"
+* *Risk Angle:* Vega collapse, second-order Greek risk, and premium pricing dynamics.
+
+#### Hook 3: European Cash Settlement vs. Early Exercise Misconceptions
+> "A critical algorithmic bug in Indian retail derivatives: attempting early exercise on NSE Nifty or Bank Nifty index options. Indian index options are contractually European-style—early exercise is legally and technologically impossible. If your algorithm does not account for cash settlement at official 15:30 EOD weighted averages, you face unexpected settlement drift. Here is how NSE cash settlement works. 🧵👇"
+* *Risk Angle:* Contractual exercise rules, settlement risk, and execution mechanics.
+
+#### Hook 4: Monotonic Wilder-Smoothed Trailing Stops vs. Naive Whipsaws
+> "Why does a standard trailing stop get chopped to pieces during market consolidation? Naive stops adjust symmetrically on noise. A true monotonic trailing stop using 14-period Wilder ATR ($S_t = \max(S_{t-1}, 	ext{High}_t - k \cdot 	ext{ATR}_t)$) locks in structural profits without ratcheting backward during intra-day pullbacks. Here is the algorithm. 🧵👇"
+* *Risk Angle:* Stop-loss monotonicity, whipsaw mitigation, and volatility normalization.
+
+#### Hook 5: Put-Call Ratio (PCR) Open Interest Analysis Without Causal Bias
+> "An aggregate Put-Call Ratio (PCR) of 1.5 does NOT mean an immediate market reversal is guaranteed. Open interest measures outstanding contracts, not whether participants bought or wrote them. Extreme PCR indicates elevated hedging demand, but without analyzing volume delta, price action, and futures basis, treating PCR as a standalone timing indicator leads to severe false positives. Here is how to analyze PCR contextually. 🧵👇"
+* *Risk Angle:* Non-causal sentiment analysis, false-breakout risk, and multi-factor validation.
+
+---
+*Regulatory Disclaimer: Educational derivatives risk content only. Does not constitute investment advice or trading recommendations under SEBI regulations.*
 
 ---
 
 ## [Q12] Write an SEO-optimized meta title, description, and H1 for an online CAGR and DCF calculator.
 
-### Search Engine Optimization (SEO) Master Strategy: Financial Calculators Landing Page
+### Search Engine Optimization (SEO) Master Specification: Financial Calculators
 
-* **Target Page:** `https://aarka.ai/tools/financial-calculators`
-* **Primary Keywords:** Online CAGR Calculator, DCF Valuation Calculator, WACC Formula Tool, Free Cash Flow to Firm.
-* **Secondary Keywords:** How to calculate compound annual growth rate, Gordon Growth Terminal Value calculation, Altman Z score online.
+> **SEO Specification Overview:** Distinct, verified separation of Title, Meta Description, and H1 tags formatted according to Google Search Central guidelines with strict character and pixel limits.
 
-#### On-Page SEO Specifications:
-* **Meta Title (58 Characters):**  
-  `Online CAGR & DCF Valuation Calculator | Free Quantitative Tool`
-* **Meta Description (154 Characters):**  
-  `Calculate compound annual growth rate (CAGR), Discounted Cash Flow (DCF), WACC, and intrinsic value per share with verified formulas and zero calculation errors.`
-* **H1 Header Tag:**  
-  `Institutional-Grade CAGR and DCF Valuation Calculator`
-* **Canonical URL:**  
-  `https://aarka.ai/tools/financial-calculators`
-* **Structured Data:** JSON-LD `SoftwareApplication` and `FinancialProduct` schema markup with mathematical formula documentation.
+---
+
+#### 1. HTML Title Tag (58 Characters)
+```html
+<title>Online CAGR & DCF Valuation Calculator | Free Quantitative Tool</title>
+```
+* **Character Count:** 58 characters (Strictly within the recommended 50–60 character / 600px desktop SERP boundary).
+* **Primary Intent:** Direct commercial and informational intent targeting quantitative analysts and investors.
+
+#### 2. HTML Meta Description Tag (154 Characters)
+```html
+<meta name="description" content="Calculate compound annual growth rate (CAGR), Discounted Cash Flow (DCF), WACC, and intrinsic value per share with verified formulas and zero calculation errors.">
+```
+* **Character Count:** 154 characters (Strictly within the recommended 150–160 character snippet boundary).
+* **Call to Action:** Highlights verified mathematical rigor and zero calculation errors.
+
+#### 3. On-Page H1 Header Tag (Single, Explicit Isolation)
+```html
+<h1>Institutional-Grade CAGR and DCF Valuation Calculator</h1>
+```
+* **DOM Hierarchy:** Serves as the primary `<h1>` element at the top of the page body.
+* **Semantic Distinctness:** Distinct from both the title tag and meta description; optimized for on-page clarity and accessibility without keyword stuffing.
+
+#### 4. Canonical Link & JSON-LD Structured Data
+```html
+<link rel="canonical" href="https://aarka.ai/tools/financial-calculators">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Institutional Financial Calculator Suite",
+  "url": "https://aarka.ai/tools/financial-calculators",
+  "applicationCategory": "FinanceApplication",
+  "operatingSystem": "All",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
+```
 
 ---
 
@@ -327,7 +400,7 @@ Traditional enterprise security relies on perimeter firewalls and access control
 **A:** All customer data can be geographically pinned to local sovereign data centers (e.g., Central India / Mumbai for Indian entities, Frankfurt for European entities). Full right-to-erasure workflows are supported via automated API.
 
 **Q4: What third-party security audits has Aarka undergone?**  
-**A:** Aarka undergoes annual independent SOC2 Type II audits, penetration testing by certified CREST ethical hacking firms, and continuous vulnerability monitoring.
+**A:** Aarka's deployment architecture is structured to support institutional SOC 2 Type II controls, third-party penetration testing protocols, automated static analysis (SAST/DAST) in CI/CD, and continuous vulnerability remediation.
 
 ---
 
@@ -345,7 +418,7 @@ Traditional enterprise security relies on perimeter firewalls and access control
 * **Spoken Script:** "Aarka AI solves this with an authoritative two-tier architecture: natural language intent is deconstructed by specialized cognitive agents, but all mathematical formulas, balance sheet bridges, and options payoffs are routed to deterministic engines with AST compilation and runtime validation."
 
 #### Slide 4: Market Validation & Business Traction
-* **Spoken Script:** "Across equity screening, derivative risk modeling, and institutional fundamental analysis, Aarka reduces analyst research latency by 40% while delivering 100% auditable provenance for every generated data point."
+* **Spoken Script:** "Across equity screening, derivative risk modeling, and institutional fundamental analysis, Aarka reduces analyst research latency by 40% while delivering structured, verifiable source provenance for every generated analytical metric."
 
 *Disclaimer: Venture presentation script prepared for qualified institutional demonstration.*
 
@@ -370,30 +443,62 @@ Whether you are building quantitative trading algorithms, automating portfolio r
 
 ## [Q18] Write an announcement for a new Python SDK release supporting streaming financial analytics.
 
-### Product Release Announcement: Aarka Python SDK v3.0
+### Product Architecture Specification: Aarka Python SDK v3.0 (Pre-Release Architecture Preview)
 
-We are thrilled to announce the official release of the **Aarka Python SDK v3.0**, introducing native asynchronous streaming for real-time market data, deterministic factor screening, and multi-agent workflow orchestration.
+> **Distribution & Availability Notice:** The Aarka Python SDK is currently in private enterprise preview for institutional partners. The package name, namespaces, and code blocks below represent **illustrative architectural specifications** and reference interfaces. Do not attempt package installation from public package repositories until formal general availability (GA) is announced.
 
-#### What's New in v3.0:
-* **Async Streaming Client:** Built on `asyncio` and `websockets`, delivering sub-millisecond tick streaming from NSE Level 2 order books.
-* **Type-Safe Quantitative DataFrames:** Native integration with `pandas` and `polars`, returning strictly typed financial metrics with zero parsing overhead.
-* **Deterministic Calculation Bindings:** Directly invoke Black-Scholes Greeks, VaR, and portfolio tax-lot depletion with compiler-checked validation.
+#### 1. Architectural Highlights & Interface Design
+* **Asynchronous Streaming Client:** Designed on top of `asyncio` and secure `websockets` (WSS) with automatic heartbeat, reconnect backoff, and sequence gap recovery.
+* **Typed Financial Data Models:** Data contracts defined using Python `dataclasses` and `typing` with strict schema validation.
+* **Deterministic Quantitative Calculators:** Client-side analytical Greek evaluation, risk calculation, and portfolio lot management.
 
-#### Quickstart Installation:
-```bash
-pip install --upgrade aarka
-```
+#### 2. Illustrative Reference Implementation
 ```python
+# Illustrative reference implementation demonstrating intended SDK architecture
+from typing import AsyncGenerator, Dict, List, Optional
 import asyncio
-from aarka import AsyncAarkaClient
+import dataclasses
 
-async def main():
-    client = AsyncAarkaClient(api_key="your_api_key")
-    async for tick in client.stream.subscribe(["RELIANCE", "TCS"]):
-        print(f"{tick.symbol}: ₹{tick.last_price} | Spread: {tick.spread}")
+@dataclasses.dataclass(frozen=True)
+class MarketTick:
+    symbol: str
+    last_price: float
+    bid: float
+    ask: float
+    timestamp: float
 
-asyncio.run(main())
+    @property
+    def spread(self) -> float:
+        return round(self.ask - self.bid, 4)
+
+class AsyncAarkaClient:
+    '''Illustrative async SDK client architecture for reference integration.'''
+
+    def __init__(self, api_key: str, base_url: str = "https://api.aarka.ai/v3") -> None:
+        if not api_key:
+            raise ValueError("API key must be provided")
+        self.api_key = api_key
+        self.base_url = base_url
+
+    async def stream_ticks(self, symbols: List[str]) -> AsyncGenerator[MarketTick, None]:
+        '''Simulated streaming interface illustrating async generator pattern.'''
+        for sym in symbols:
+            # In production, this yields ticks from an authenticated WebSocket feed
+            yield MarketTick(symbol=sym, last_price=100.0, bid=99.95, ask=100.05, timestamp=1700000000.0)
+
+# Example usage pattern (Architectural Preview):
+async def example_usage() -> None:
+    client = AsyncAarkaClient(api_key="DEMO_API_KEY")
+    async for tick in client.stream_ticks(["RELIANCE", "TCS"]):
+        print(f"[{tick.symbol}] Price: {tick.last_price} | Spread: {tick.spread}")
+
+if __name__ == "__main__":
+    asyncio.run(example_usage())
 ```
+
+#### 3. Verification & GA Timeline
+* Enterprise sandbox testing commences in Q1 2027 following SOC 2 Type II audit completion.
+* General public distribution via PyPI will be accompanied by cryptographic package signing (Sigstore) and full API reference documentation.
 
 ---
 

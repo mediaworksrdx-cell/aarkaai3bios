@@ -398,33 +398,180 @@ export const PDF_TEMPLATES: Record<PdfTemplateId, PdfTemplateConfig> = {
   },
 };
 
+/**
+ * Automatically derive a sharp, executive document title from message content
+ */
+/**
+ * Automatically derive a sharp, executive document title from message content
+ */
+export function deriveDocumentTitle(content: string, fallback: string = 'Aarka AI Executive Intelligence Briefing'): string {
+  if (!content) return fallback;
+  // Match leading markdown headings: #, ##, ###
+  const headingMatch = content.match(/^#{1,3}\s+([^\r\n]+)/m);
+  if (headingMatch && headingMatch[1].trim()) {
+    const raw = headingMatch[1].trim().replace(/[*_`]/g, '').trim();
+    if (raw.length >= 3 && raw.length <= 100) return raw;
+  }
+  // Match bold title on first line or paragraph
+  const boldMatch = content.match(/^\*\*([^*]+)\*\*/m);
+  if (boldMatch && boldMatch[1].trim().length >= 3 && boldMatch[1].trim().length <= 100) {
+    return boldMatch[1].trim();
+  }
+  // First non-empty text line
+  const lines = content.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('```') && !l.startsWith('!'));
+  if (lines.length > 0) {
+    let first = lines[0].replace(/^[-*#>]+\s*/, '').replace(/[*_`]/g, '').trim();
+    if (first.length > 80) {
+      first = first.slice(0, 77) + '...';
+    }
+    if (first.length >= 5) return first;
+  }
+  return fallback;
+}
+
 function markdownToSimpleHtml(markdown: string, _theme: PdfTemplateConfig = PDF_TEMPLATES.gold): string {
   if (!markdown) return '';
 
-  // Extract and preserve code blocks safely with pre-wrap to eliminate horizontal scrollbars in PDF
+  // 1. Extract and preserve Code Blocks (```lang ... ```)
   const codeBlocks: string[] = [];
-  let html = markdown.replace(/```(\w+)?\n([\s\S]*?)```/g, (_m, _lang, code) => {
-    const placeholder = `__CODE_BLOCK_${codeBlocks.length}__`;
+  let html = markdown.replace(/```(\w+)?\r?\n([\s\S]*?)```/g, (_m, lang, code) => {
+    const placeholder = `___CODE_BLOCK_${codeBlocks.length}___`;
+    const languageLabel = (lang || 'code').toUpperCase();
+    const safeCode = escapeHtml(code.trim());
     codeBlocks.push(
-      `<pre style="background: #f8fafc !important; color: #000000 !important; padding: 12px 14px; border-radius: 6px; font-family: Consolas, Monaco, monospace; font-size: 11.5px; white-space: pre-wrap !important; word-break: break-word !important; overflow-wrap: break-word !important; margin: 14px 0; border: 1px solid #cbd5e1; page-break-inside: avoid;"><code style="color: #000000 !important; font-family: inherit; font-size: inherit;">${escapeHtml(code.trim())}</code></pre>`
+      `<div class="code-wrapper" style="margin: 16px 0; border: 1.5px solid #1e293b; border-radius: 8px; overflow: hidden; background: #0f172a; page-break-inside: avoid;">` +
+        `<div style="display: flex; justify-content: space-between; align-items: center; background: #1e293b; padding: 7px 14px; border-bottom: 1px solid #334155;">` +
+          `<div style="display: flex; align-items: center; gap: 6px;">` +
+            `<span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #38bdf8;"></span>` +
+            `<span style="font-family: Consolas, Monaco, monospace; font-size: 10px; font-weight: 700; color: #f1f5f9; letter-spacing: 1px;">${languageLabel}</span>` +
+          `</div>` +
+          `<span style="font-size: 9px; color: #94a3b8; font-weight: 600; letter-spacing: 0.5px;">SOURCE CODE</span>` +
+        `</div>` +
+        `<pre style="margin: 0; padding: 14px 16px; background: #0f172a !important; color: #f8fafc !important; font-family: Consolas, Monaco, 'JetBrains Mono', 'Courier New', monospace; font-size: 11.5px; line-height: 1.65; white-space: pre-wrap !important; word-break: break-word !important; overflow-wrap: break-word !important;"><code style="font-family: inherit; font-size: inherit; color: inherit; background: transparent !important; border: none !important; padding: 0 !important;">${safeCode}</code></pre>` +
+      `</div>`
     );
     return placeholder;
   });
 
-  // Extract and preserve inline code
+  // 2. Extract and preserve Display Math ($$...$$)
+  const displayMathBlocks: string[] = [];
+  html = html.replace(/\$\$([\s\S]*?)\$\$/g, (_m, math) => {
+    const placeholder = `___DISPLAY_MATH_${displayMathBlocks.length}___`;
+    displayMathBlocks.push(
+      `<div class="math-display" style="margin: 14px 0; padding: 12px 18px; background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #2563eb; border-radius: 6px; text-align: center; font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', 'Times New Roman', serif; font-size: 14.5px; font-style: italic; color: #0f172a; page-break-inside: avoid;">` +
+        escapeHtml(math.trim()) +
+      `</div>`
+    );
+    return placeholder;
+  });
+
+  // 3. Extract and preserve Inline Code (`code`)
   const inlineCodes: string[] = [];
-  html = html.replace(/`([^`]+)`/g, (_m, code) => {
-    const placeholder = `__INLINE_CODE_${inlineCodes.length}__`;
+  html = html.replace(/`([^`\n]+)`/g, (_m, code) => {
+    const placeholder = `___INLINE_CODE_${inlineCodes.length}___`;
     inlineCodes.push(
-      `<code style="background: #f1f5f9 !important; color: #000000 !important; padding: 2px 5px; border-radius: 4px; font-family: Consolas, Monaco, monospace; font-size: 0.9em; border: 1px solid #e2e8f0; font-weight: 600;">${escapeHtml(code)}</code>`
+      `<code style="background: #f1f5f9 !important; color: #0f172a !important; padding: 2px 6px; border-radius: 4px; font-family: Consolas, Monaco, monospace; font-size: 0.88em; border: 1px solid #e2e8f0; font-weight: 600;">${escapeHtml(code)}</code>`
     );
     return placeholder;
   });
 
-  // Escape HTML in the remaining text before formatting
+  // 4. Extract and preserve Inline Math ($...$)
+  const inlineMathBlocks: string[] = [];
+  html = html.replace(/(?<!\\)\$([^\$\n]+?)\$/g, (_m, math) => {
+    const placeholder = `___INLINE_MATH_${inlineMathBlocks.length}___`;
+    inlineMathBlocks.push(
+      `<span style="font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif; font-style: italic; padding: 0 3px; color: #0f172a; font-size: 1.02em;">${escapeHtml(math)}</span>`
+    );
+    return placeholder;
+  });
+
+  // 5. Universal Heading Detection for ANY response (auto-promotes standalone title lines lacking markdown #)
+  const rawParagraphs = html.split(/\r?\n\s*\r?\n/);
+  const normalizedParagraphs: string[] = [];
+  for (let i = 0; i < rawParagraphs.length; i++) {
+    const para = rawParagraphs[i].trim();
+    if (!para) continue;
+    if (para.startsWith('___CODE_BLOCK_') || para.startsWith('___DISPLAY_MATH_')) {
+      normalizedParagraphs.push(para);
+      continue;
+    }
+    const lines = para.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    // If paragraph is a single standalone title-like line without markdown #
+    if (lines.length === 1 && !lines[0].startsWith('#') && !lines[0].startsWith('|') && !lines[0].startsWith('>') && !lines[0].startsWith('-') && !lines[0].startsWith('*') && !/^\d+\./.test(lines[0])) {
+      const line = lines[0];
+      const clean = line.replace(/[:*`_]/g, '').trim();
+      const words = clean.split(/\s+/).filter(Boolean);
+      const capWords = words.filter(w => /^[A-Z0-9]/.test(w) || ['&', 'and', 'for', 'of', 'in', 'to', 'a', 'the', 'with', 'on', 'at', 'by', 'vs'].includes(w.toLowerCase()));
+      const isTitleLine = (
+        clean.length >= 3 && clean.length <= 85 &&
+        !line.endsWith('.') && !line.endsWith(';') && !line.endsWith(',') &&
+        (line.endsWith(':') || (words.length > 0 && capWords.length / words.length >= 0.65))
+      );
+      if (isTitleLine) {
+        normalizedParagraphs.push(`## ${clean}`);
+        continue;
+      }
+    }
+    normalizedParagraphs.push(para);
+  }
+  html = normalizedParagraphs.join('\n\n');
+
+  // 6. Escape HTML in the remaining text
   html = escapeHtml(html);
 
-  // Parse Markdown Tables
+  // 7. Parse GitHub / Obsidian Callout Alert Cards (> [!NOTE], > [!TIP], etc.)
+  html = html.replace(
+    /^&gt;\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\r?\n|&nbsp;|\s*)([\s\S]*?)(?=(?:\\r?\\n\\r?\\n|$))/gim,
+    (_m, type, content) => {
+      const calloutType = type.toUpperCase();
+      let borderColor = '#2563eb';
+      let bgColor = '#eff6ff';
+      let titleColor = '#1d4ed8';
+      let badge = 'NOTE';
+
+      if (calloutType === 'TIP') {
+        borderColor = '#059669';
+        bgColor = '#ecfdf5';
+        titleColor = '#047857';
+        badge = 'PRO TIP';
+      } else if (calloutType === 'IMPORTANT') {
+        borderColor = '#7c3aed';
+        bgColor = '#f5f3ff';
+        titleColor = '#6d28d9';
+        badge = 'IMPORTANT';
+      } else if (calloutType === 'WARNING') {
+        borderColor = '#d97706';
+        bgColor = '#fffbeb';
+        titleColor = '#b45309';
+        badge = 'WARNING';
+      } else if (calloutType === 'CAUTION') {
+        borderColor = '#dc2626';
+        bgColor = '#fef2f2';
+        titleColor = '#b91c1c';
+        badge = 'CAUTION';
+      }
+
+      const cleanLines = content
+        .split(/\r?\n/)
+        .map((l: string) => l.replace(/^&gt;\s*/, '').trim())
+        .join(' ');
+
+      return (
+        `<div style="margin: 14px 0; border: 1px solid ${borderColor}40; border-left: 4.5px solid ${borderColor}; background: ${bgColor}; padding: 12px 16px; border-radius: 0 6px 6px 0; page-break-inside: avoid;">` +
+          `<div style="font-size: 11px; font-weight: 800; color: ${titleColor}; letter-spacing: 0.5px; text-transform: uppercase; margin-bottom: 4px;">${badge}</div>` +
+          `<div style="font-size: 12.5px; line-height: 1.6; color: #1e293b;">${cleanLines}</div>` +
+        `</div>`
+      );
+    }
+  );
+
+  // 8. Parse Standard Markdown Blockquotes (> quote)
+  html = html.replace(
+    /^&gt;\s*(.*$)/gim,
+    `<blockquote style="border-left: 4px solid #2563eb; background: #f8fafc; color: #334155; padding: 10px 14px; margin: 12px 0; border-radius: 0 6px 6px 0; font-size: 12.5px; font-style: italic; page-break-inside: avoid;">$1</blockquote>`
+  );
+
+  // 9. Parse Markdown Tables (Financial & Archival Grade with full border grid)
   html = html.replace(
     /((?:\|[^\n]+\|\r?\n)+)/g,
     (tableText) => {
@@ -433,68 +580,107 @@ function markdownToSimpleHtml(markdown: string, _theme: PdfTemplateConfig = PDF_
       const isDelimiter = (r: string) => /^\|(\s*:?-+:?\s*\|)+$/.test(r.trim());
       if (!isDelimiter(rows[1])) return tableText;
 
-      const parseCells = (r: string) =>
-        r.split('|').slice(1, -1).map(c => c.trim());
-
+      const parseCells = (r: string) => r.split('|').slice(1, -1).map(c => c.trim());
       const headers = parseCells(rows[0]);
-      const headerHtml = `<thead><tr>${headers.map(h => `<th style="background:#f1f5f9 !important; color:#000000 !important; padding:8px 10px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; border-bottom:2px solid #94a3b8; text-align:left;">${h}</th>`).join('')}</tr></thead>`;
+      const headerHtml = `<thead><tr>${headers
+        .map(h => `<th style="background: #0f172a !important; color: #ffffff !important; padding: 9px 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; border-bottom: 2px solid #0f172a; text-align: left;">${h}</th>`)
+        .join('')}</tr></thead>`;
 
       const bodyRows = rows.slice(2).filter(r => r.trim().startsWith('|'));
-      const bodyHtml = `<tbody>${bodyRows.map(r => {
-        const cells = parseCells(r);
-        return `<tr>${cells.map(c => `<td style="padding:7px 10px; font-size:12px; color:#111827 !important; border-bottom:1px solid #e2e8f0;">${c}</td>`).join('')}</tr>`;
-      }).join('')}</tbody>`;
+      const bodyHtml = `<tbody>${bodyRows
+        .map((r, rowIndex) => {
+          const cells = parseCells(r);
+          const rowBg = rowIndex % 2 === 0 ? '#ffffff' : '#f8fafc';
+          return `<tr style="background: ${rowBg};">${cells
+            .map(c => `<td style="padding: 8px 12px; font-size: 12px; color: #1e293b; border-bottom: 1px solid #e2e8f0; font-variant-numeric: tabular-nums;">${c}</td>`)
+            .join('')}</tr>`;
+        })
+        .join('')}</tbody>`;
 
-      return `<div style="overflow-x:auto; margin:16px 0; border:1px solid #e2e8f0; border-radius:6px;"><table style="width:100%; border-collapse:collapse;">${headerHtml}${bodyHtml}</table></div>`;
+      return `<div style="overflow-x: auto; margin: 16px 0; border: 1.5px solid #cbd5e1; border-radius: 6px; page-break-inside: avoid;"><table style="width: 100%; border-collapse: collapse;">${headerHtml}${bodyHtml}</table></div>`;
     }
   );
 
-  // Headers
-  html = html.replace(/^### (.*$)/gim, `<h3 style="color: #000000 !important; font-size: 14px; font-weight: 700; margin: 18px 0 8px; text-transform: uppercase; letter-spacing: 0.5px;">$1</h3>`);
-  html = html.replace(/^## (.*$)/gim, `<h2 style="color: #000000 !important; font-size: 18px; font-weight: 700; margin: 22px 0 10px; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 6px;">$1</h2>`);
-  html = html.replace(/^# (.*$)/gim, `<h1 style="color: #000000 !important; font-size: 22px; font-weight: 800; margin: 26px 0 12px; border-bottom: 2px solid #000000; padding-bottom: 8px;">$1</h1>`);
+  // 10. Executive Headings with Accent Borders (H1, H2, H3)
+  html = html.replace(
+    /^### (.*$)/gim,
+    `<h3 style="color: #1e293b; font-size: 13px; font-weight: 700; margin: 18px 0 8px; border-left: 3px solid #d97706; padding: 4px 10px; background: #fafafa; border-radius: 0 4px 4px 0; text-transform: uppercase; letter-spacing: 0.5px; page-break-after: avoid;">$1</h3>`
+  );
+  html = html.replace(
+    /^## (.*$)/gim,
+    `<h2 style="color: #0f172a; font-size: 15px; font-weight: 800; margin: 24px 0 10px; border-left: 4.5px solid #2563eb; background: #f8fafc; border-bottom: 1px solid #e2e8f0; padding: 7px 12px; border-radius: 0 6px 6px 0; letter-spacing: 0.2px; page-break-after: avoid;">$1</h2>`
+  );
+  html = html.replace(
+    /^# (.*$)/gim,
+    `<h1 style="color: #0f172a; font-size: 19px; font-weight: 800; margin: 26px 0 14px; border-bottom: 2.5px solid #0f172a; padding-bottom: 6px; letter-spacing: -0.3px; page-break-after: avoid;">$1</h1>`
+  );
 
-  // Blockquotes
-  html = html.replace(/^&gt; (.*$)/gim, `<blockquote style="border-left: 4px solid #000000 !important; background: #f8fafc !important; color: #1f2937 !important; padding: 10px 14px; margin: 14px 0; border-radius: 0 4px 4px 0; font-size: 12.5px;">$1</blockquote>`);
+  // 11. Format Key-Value Parameters (e.g. Signal: ..., RSI: ..., Entry: ...)
+  html = html.replace(
+    /^([A-Z][A-Za-z0-9\(\)\s\-_/]{1,24}):\s+([^\r\n]+)$/gim,
+    `<div style="margin-bottom: 6px; font-size: 13px; line-height: 1.6;"><strong style="color: #0f172a; font-weight: 700;">$1:</strong> <span style="color: #334155;">$2</span></div>`
+  );
 
-  // Bold & Italic
-  html = html.replace(/\*\*([^*]+)\*\*/g, `<strong style="color: #000000 !important; font-weight: 700;">$1</strong>`);
-  html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  // 12. Horizontal Rules (---)
+  html = html.replace(/^---$/gim, `<hr style="border: none; border-top: 1.5px solid #cbd5e1; margin: 22px 0;" />`);
 
-  // Lists
-  html = html.replace(/^\s*-\s+(.*$)/gim, `<li style="margin-bottom: 5px; color:#111827 !important; line-height: 1.6;">$1</li>`);
-  html = html.replace(/^\s*\*\s+(.*$)/gim, `<li style="margin-bottom: 5px; color:#111827 !important; line-height: 1.6;">$1</li>`);
-  html = html.replace(/^\s*(\d+)\.\s+(.*$)/gim, `<li style="margin-bottom: 5px; color:#111827 !important; line-height: 1.6;">$2</li>`);
+  // 13. Bold & Italic
+  html = html.replace(/\*\*([^*]+)\*\*/g, `<strong style="color: #0f172a; font-weight: 700;">$1</strong>`);
+  html = html.replace(/\*([^*]+)\*/g, '<em style="color: #334155;">$1</em>');
 
-  // Wrap lists
-  html = html.replace(/(<li[\s\S]*<\/li>)/gm, '<ul style="padding-left: 24px; margin: 12px 0;">$1</ul>');
+  // 14. List Items: distinguish ordered and unordered
+  html = html.replace(/^\s*[-*]\s+(.*$)/gim, `<li data-type="ul" style="margin-bottom: 5px; color: #1e293b; line-height: 1.6;">$1</li>`);
+  html = html.replace(/^\s*(\d+)\.\s+(.*$)/gim, `<li data-type="ol" style="margin-bottom: 5px; color: #1e293b; line-height: 1.6;">$2</li>`);
 
-  // Paragraphs
-  const paragraphs = html.split(/\n\n+/);
+  // 15. Wrap lists safely by grouping contiguous <li> elements without swallow bug
+  html = html.replace(/(?:<li data-type="ul"[^>]*>.*?<\/li>\s*)+/g, (block) => {
+    return `<ul style="padding-left: 22px; margin: 10px 0; list-style-type: disc; color: #1e293b;">${block}</ul>`;
+  });
+  html = html.replace(/(?:<li data-type="ol"[^>]*>.*?<\/li>\s*)+/g, (block) => {
+    return `<ol style="padding-left: 22px; margin: 10px 0; color: #1e293b;">${block}</ol>`;
+  });
+
+  // 16. Paragraphs wrapping
+  const paragraphs = html.split(/\r?\n\r?\n+/);
   html = paragraphs
     .map(p => {
       const trimmed = p.trim();
       if (!trimmed) return '';
-      if (trimmed.startsWith('<h') || trimmed.startsWith('<pre') || trimmed.startsWith('<ul') || trimmed.startsWith('<blockquote') || trimmed.startsWith('<div') || trimmed.startsWith('__CODE_BLOCK_')) {
+      if (
+        trimmed.startsWith('<h') ||
+        trimmed.startsWith('<div') ||
+        trimmed.startsWith('<ul') ||
+        trimmed.startsWith('<ol') ||
+        trimmed.startsWith('<blockquote') ||
+        trimmed.startsWith('<hr') ||
+        trimmed.startsWith('___CODE_BLOCK_') ||
+        trimmed.startsWith('___DISPLAY_MATH_')
+      ) {
         return trimmed;
       }
-      return `<p style="margin: 0 0 12px; line-height: 1.7; color: #111827 !important; font-size: 13px;">${trimmed.replace(/\n/g, '<br/>')}</p>`;
+      return `<p style="margin: 0 0 12px; line-height: 1.7; color: #1e293b; font-size: 13.5px;">${trimmed.replace(/\r?\n/g, '<br/>')}</p>`;
     })
     .join('\n');
 
-  // Restore code blocks
+  // 17. Restore Math, Inline Code, Code Blocks
   codeBlocks.forEach((code, idx) => {
-    html = html.replace(`__CODE_BLOCK_${idx}__`, code);
+    html = html.replace(`___CODE_BLOCK_${idx}___`, code);
+  });
+  displayMathBlocks.forEach((math, idx) => {
+    html = html.replace(`___DISPLAY_MATH_${idx}___`, math);
   });
   inlineCodes.forEach((code, idx) => {
-    html = html.replace(`__INLINE_CODE_${idx}__`, code);
+    html = html.replace(`___INLINE_CODE_${idx}___`, code);
+  });
+  inlineMathBlocks.forEach((math, idx) => {
+    html = html.replace(`___INLINE_MATH_${idx}___`, math);
   });
 
   return html;
 }
 
 /**
- * Export response to PDF with clean white background and black text
+ * Export response to PDF with Executive Pro-Level Layout, Corporate Framing Borders & Archival Print Rules
  */
 export function exportToPdf(options: {
   title: string;
@@ -503,10 +689,16 @@ export function exportToPdf(options: {
   timestamp?: number | string;
   template?: PdfTemplateId;
 }) {
-  const dateStr = new Date(options.timestamp || Date.now()).toLocaleString('en-US', {
+  const ts = options.timestamp ? new Date(options.timestamp) : new Date();
+  const dateStr = ts.toLocaleString('en-US', {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
+  const reportRef = `ARK-${ts.getFullYear()}-${Math.abs(ts.getTime() % 1000000).toString(16).toUpperCase().padStart(5, '0')}`;
+
+  const resolvedTitle = (!options.title || options.title === 'Aarka AI Response')
+    ? deriveDocumentTitle(options.content, 'Aarka AI Executive Intelligence Briefing')
+    : options.title;
 
   const bodyHtml = markdownToSimpleHtml(options.content);
 
@@ -517,17 +709,19 @@ export function exportToPdf(options: {
   }
 
   const documentHtml = `<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>${escapeHtml(options.title)} — Aarka AI</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(resolvedTitle)} &mdash; Aarka AI</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
     @page {
-      size: A4;
-      margin: 12mm 15mm;
-      background: #ffffff;
+      size: A4 portrait;
+      margin: 12mm 14mm 14mm 14mm;
     }
+
     * {
       box-sizing: border-box;
       margin: 0;
@@ -536,251 +730,342 @@ export function exportToPdf(options: {
       print-color-adjust: exact !important;
       color-adjust: exact !important;
     }
+
     html, body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      color: #000000 !important;
-      background-color: #ffffff !important;
-      background: #ffffff !important;
-      line-height: 1.65;
-      padding: 0;
+      color: #0f172a !important;
+      background-color: #f1f5f9;
+      line-height: 1.7;
       margin: 0;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-      color-adjust: exact !important;
+      padding: 0;
     }
-    .page-wrapper {
-      background-color: #ffffff !important;
-      background: #ffffff !important;
-      color: #000000 !important;
-      min-height: 100vh;
-      padding: 24px 30px;
-      max-width: 860px;
-      margin: 0 auto;
+
+    /* Floating Utility Bar for on-screen preview */
+    .utility-bar {
+      position: sticky;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 9999;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 10px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      font-family: 'Inter', sans-serif;
     }
-    .header {
-      border-bottom: 2px solid #000000;
-      padding-bottom: 14px;
-      margin-bottom: 20px;
-    }
-    .brand {
+
+    .utility-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      color: #94a3b8;
+      text-transform: uppercase;
       display: flex;
       align-items: center;
+      gap: 8px;
+    }
+
+    .utility-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn-print {
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      padding: 8px 18px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 4px rgba(37,99,235,0.3);
+      transition: background 0.15s ease;
+    }
+    .btn-print:hover {
+      background: #1d4ed8;
+    }
+
+    .btn-close {
+      background: #334155;
+      color: #e2e8f0;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn-close:hover {
+      background: #475569;
+    }
+
+    /* Executive Document Shell with Framing Border */
+    .page-container {
+      background-color: #ffffff !important;
+      color: #0f172a !important;
+      max-width: 860px;
+      margin: 24px auto;
+      padding: 36px 44px;
+      border: 1.5px solid #0f172a;
+      border-radius: 8px;
+      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+      position: relative;
+    }
+
+    /* Executive Masthead */
+    .masthead {
+      display: flex;
       justify-content: space-between;
-      margin-bottom: 10px;
+      align-items: center;
+      padding-bottom: 18px;
+      border-bottom: 2.5px solid #0f172a;
+      margin-bottom: 22px;
     }
-    .brand-title {
-      font-size: 18px;
-      font-weight: 900;
-      letter-spacing: 1.5px;
-      color: #000000 !important;
-      text-transform: uppercase;
-    }
-    .badge {
-      display: inline-block;
-      padding: 3px 9px;
-      border-radius: 4px;
-      font-size: 9px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      background: #f1f5f9 !important;
-      color: #000000 !important;
-      border: 1px solid #cbd5e1;
-    }
-    .doc-title {
-      font-size: 24px;
-      font-weight: 800;
-      color: #000000 !important;
-      margin: 10px 0 6px 0;
-      letter-spacing: -0.5px;
-    }
-    .meta-row {
+
+    .brand-section {
       display: flex;
       align-items: center;
       gap: 12px;
-      font-size: 11px;
-      color: #475569 !important;
     }
-    .meta-tag {
-      background: #f1f5f9 !important;
-      padding: 2px 8px;
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .brand-title {
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 1.5px;
+      color: #0f172a !important;
+      text-transform: uppercase;
+      line-height: 1.1;
+    }
+
+    .brand-subtitle {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: #64748b;
+      text-transform: uppercase;
+      margin-top: 3px;
+    }
+
+    .header-badges {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+    }
+
+    .badge-primary {
+      display: inline-block;
+      padding: 4px 10px;
       border-radius: 4px;
-      border: 1px solid #e2e8f0;
-      color: #000000 !important;
-      font-weight: 600;
-      font-size: 10px;
+      font-size: 9.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      background: #0f172a !important;
+      color: #ffffff !important;
     }
+
+    .badge-secondary {
+      font-size: 9px;
+      font-weight: 700;
+      color: #64748b;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+
+    .doc-headline {
+      font-size: 22px;
+      font-weight: 800;
+      color: #0f172a !important;
+      line-height: 1.35;
+      margin: 0 0 16px 0;
+      letter-spacing: -0.4px;
+    }
+
+    /* 4-Pillar Executive Metadata Grid */
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 24px;
+      gap: 12px;
+      page-break-inside: avoid;
+    }
+
+    .meta-item {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .meta-label {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      color: #64748b;
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+
+    .meta-value {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #0f172a;
+      word-break: break-word;
+    }
+
+    /* Content Area */
     .content {
       font-size: 13.5px;
-      color: #111827 !important;
-      line-height: 1.7;
+      color: #1e293b !important;
+      line-height: 1.75;
     }
-    .content p {
-      color: #111827 !important;
-      margin: 0 0 12px;
-      line-height: 1.7;
-    }
-    .content h1, .content h2, .content h3, .content h4 {
-      color: #000000 !important;
-      font-weight: 700 !important;
-    }
-    .content strong, .content b {
-      color: #000000 !important;
-      font-weight: 700 !important;
-    }
-    .content li {
-      color: #111827 !important;
-    }
-    .content pre {
-      background-color: #f8fafc !important;
-      background: #f8fafc !important;
-      color: #000000 !important;
-      border: 1px solid #cbd5e1 !important;
-      border-radius: 6px !important;
-      padding: 12px 14px !important;
-      font-family: Consolas, Monaco, monospace !important;
-      font-size: 11.5px !important;
-      line-height: 1.5 !important;
-      white-space: pre-wrap !important;
-      word-break: break-word !important;
-      overflow-wrap: break-word !important;
-      overflow: visible !important;
-      margin: 14px 0 !important;
-      page-break-inside: avoid !important;
-    }
-    .content code {
-      color: #000000 !important;
-      background-color: #f1f5f9 !important;
-      background: #f1f5f9 !important;
-      padding: 2px 5px !important;
-      border-radius: 4px !important;
-      border: 1px solid #e2e8f0 !important;
-      font-family: Consolas, Monaco, monospace !important;
-      font-size: 0.9em !important;
-      font-weight: 600 !important;
-    }
-    .content pre code {
-      background: transparent !important;
-      border: none !important;
-      padding: 0 !important;
-      color: #000000 !important;
-      font-weight: normal !important;
-    }
-    .content blockquote {
-      background-color: #f8fafc !important;
-      background: #f8fafc !important;
-      color: #1f2937 !important;
-      border-left: 4px solid #000000 !important;
-      padding: 10px 14px !important;
-      margin: 14px 0 !important;
-      border-radius: 0 4px 4px 0 !important;
-    }
-    .content table {
-      width: 100% !important;
-      border-collapse: collapse !important;
-      margin: 16px 0 !important;
-    }
-    .content table th {
-      background-color: #f1f5f9 !important;
-      background: #f1f5f9 !important;
-      color: #000000 !important;
-      font-weight: 700 !important;
-      border-bottom: 2px solid #94a3b8 !important;
-      padding: 8px 10px !important;
-    }
-    .content table td {
-      color: #111827 !important;
-      border-bottom: 1px solid #e2e8f0 !important;
-      padding: 7px 10px !important;
-    }
+
+    /* Corporate Running Footer */
     .footer {
       margin-top: 36px;
-      border-top: 1px solid #e2e8f0;
-      padding-top: 12px;
+      padding-top: 14px;
+      border-top: 1.5px solid #0f172a;
       font-size: 9.5px;
       color: #64748b !important;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      page-break-inside: avoid;
     }
+
     @media print {
-      @page {
-        size: A4;
-        margin: 12mm 15mm;
-        background: #ffffff;
-      }
-      html, body {
+      body {
         background: #ffffff !important;
         background-color: #ffffff !important;
-        color: #000000 !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-        color-adjust: exact !important;
       }
-      .page-wrapper {
-        background: #ffffff !important;
-        background-color: #ffffff !important;
-        color: #000000 !important;
-        padding: 0 !important;
+      .utility-bar {
+        display: none !important;
+      }
+      .page-container {
+        margin: 0 !important;
+        padding: 22px 28px !important;
         max-width: 100% !important;
+        box-shadow: none !important;
+        border: 1.5px solid #0f172a !important;
+        border-radius: 6px !important;
       }
-      .content p, .content li, .content td, .content blockquote {
-        color: #111827 !important;
-      }
-      .content h1, .content h2, .content h3, .content h4, .content strong, .content b {
-        color: #000000 !important;
-      }
-      .content pre {
-        background-color: #f8fafc !important;
-        background: #f8fafc !important;
-        color: #000000 !important;
-        border: 1px solid #cbd5e1 !important;
-        white-space: pre-wrap !important;
-        word-break: break-word !important;
-        overflow: visible !important;
+      table, pre, blockquote, .meta-grid, .code-wrapper, .math-display {
         page-break-inside: avoid !important;
       }
-      .content pre code {
-        color: #000000 !important;
+      h1, h2, h3 {
+        page-break-after: avoid !important;
       }
-      table, pre, blockquote { page-break-inside: avoid; }
-      h1, h2, h3 { page-break-after: avoid; }
     }
   </style>
 </head>
 <body>
-  <div class="page-wrapper">
-    <div class="header">
-      <div class="brand">
-        <div class="brand-title">AARKAA AI</div>
-        <div class="badge">OFFICIAL REPORT</div>
+  <!-- On-Screen Utility Bar -->
+  <div class="utility-bar no-print">
+    <div class="utility-title">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+        <line x1="16" y1="13" x2="8" y2="13"></line>
+        <line x1="16" y1="17" x2="8" y2="17"></line>
+        <polyline points="10 9 9 9 8 9"></polyline>
+      </svg>
+      <span>Aarka AI Document Preview &bull; ${escapeHtml(reportRef)}</span>
+    </div>
+    <div class="utility-actions">
+      <button class="btn-print" onclick="window.print()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="6 9 6 2 18 2 18 9"></polyline>
+          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+          <rect x="6" y="14" width="12" height="8"></rect>
+        </svg>
+        Print / Save as PDF
+      </button>
+      <button class="btn-close" onclick="window.close()">Close</button>
+    </div>
+  </div>
+
+  <div class="page-container">
+    <!-- Executive Masthead -->
+    <div class="masthead">
+      <div class="brand-section">
+        <svg width="38" height="38" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="36" height="36" rx="8" fill="#0F172A" />
+          <path d="M18 7L27 13.5V22.5L18 29L9 22.5V13.5L18 7Z" stroke="#F59E0B" stroke-width="1.8" stroke-linejoin="round" />
+          <circle cx="18" cy="18" r="4" fill="#38BDF8" />
+          <line x1="18" y1="7" x2="18" y2="14" stroke="#F59E0B" stroke-width="1.5" />
+          <line x1="18" y1="22" x2="18" y2="29" stroke="#F59E0B" stroke-width="1.5" />
+          <line x1="9" y1="18" x2="14" y2="18" stroke="#38BDF8" stroke-width="1.5" />
+          <line x1="22" y1="18" x2="27" y2="18" stroke="#38BDF8" stroke-width="1.5" />
+        </svg>
+        <div class="brand-text">
+          <div class="brand-title">AARKAA AI</div>
+          <div class="brand-subtitle">Autonomous Intelligence &bull; Research Systems</div>
+        </div>
       </div>
-      <h1 class="doc-title">${escapeHtml(options.title)}</h1>
-      <div class="meta-row">
-        <span>Generated: ${escapeHtml(dateStr)}</span>
-        <span>•</span>
-        <span class="meta-tag">${escapeHtml(options.modelUsed || 'Aarka AI 3.0')}</span>
-        <span>•</span>
-        <span>Verified Autonomous Delivery</span>
+      <div class="header-badges">
+        <div class="badge-primary">EXECUTIVE INTELLIGENCE REPORT</div>
+        <div class="badge-secondary">ARCHIVAL GRADE &bull; CONFIDENTIAL</div>
       </div>
     </div>
 
+    <!-- Document Headline -->
+    <h1 class="doc-headline">${escapeHtml(resolvedTitle)}</h1>
+
+    <!-- 4-Pillar Executive Metadata Grid -->
+    <div class="meta-grid">
+      <div class="meta-item">
+        <span class="meta-label">Reference ID</span>
+        <span class="meta-value">${escapeHtml(reportRef)}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">Generated</span>
+        <span class="meta-value">${escapeHtml(dateStr)}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">Intelligence Model</span>
+        <span class="meta-value">${escapeHtml(options.modelUsed || 'Aarka 3.0 Pro')}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">Engine &amp; Security</span>
+        <span class="meta-value">Modal A10G &bull; Tier-1</span>
+      </div>
+    </div>
+
+    <!-- Body Content with Universal Bordered Headings -->
     <div class="content">
       ${bodyHtml}
     </div>
 
+    <!-- Archival Footer with Framing Border -->
     <div class="footer">
-      <span>© 2026 AARKAAI. Precision Conversational Intelligence & Research Systems.</span>
-      <span>STRICTLY CONFIDENTIAL · ARCHIVAL GRADE</span>
+      <span>&copy; 2026 AARKAAI. All Rights Reserved. Precision Autonomous Intelligence Systems.</span>
+      <span>STRICTLY CONFIDENTIAL &bull; ARCHIVAL REPORT</span>
     </div>
   </div>
 
   <script>
-    window.onload = function() {
+    window.addEventListener('load', function() {
       setTimeout(function() {
         window.print();
       }, 350);
-    };
+    });
   </script>
 </body>
 </html>`;
@@ -790,9 +1075,6 @@ export function exportToPdf(options: {
   printWindow.document.close();
 }
 
-/**
- * Export response to Word DOC
- */
 export function exportToWord(options: {
   title: string;
   content: string;

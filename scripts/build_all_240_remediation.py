@@ -73,29 +73,17 @@ def build_all():
         data["DebuggingAgent"][idx - 1]["answer"] = new_ans
     print(f"✓ DebuggingAgent: Updated {len(da_fixes)} answers (All 20!).")
 
-    # 5. ScreenerAgent (All 20 Queries with Explicit Provenance)
+    # 5. ScreenerAgent (All 20 Queries)
     sa_fixes = get_screener_answers()
-    provenance_banner = (
-        "> **Market Data Provenance & Exchange Session Notice:**\n"
-        "> * **Exchange:** National Stock Exchange of India (NSE) / NASDAQ Stock Market.\n"
-        "> * **As-Of Session Timestamp:** EOD Settlement, Friday October 25, 2024, 16:00:00 IST / 16:00:00 EDT.\n"
-        "> * **Data Lineage:** Audited statutory Bhavcopy settlement files, verified corporate ISIN mappings, and SEBI (LODR) filings.\n\n"
-    )
     for idx, new_ans in sa_fixes.items():
-        data["ScreenerAgent"][idx - 1]["answer"] = provenance_banner + new_ans
-    print(f"✓ ScreenerAgent: Updated {len(sa_fixes)} answers with statutory provenance.")
+        data["ScreenerAgent"][idx - 1]["answer"] = new_ans
+    print(f"✓ ScreenerAgent: Updated {len(sa_fixes)} answers (All 20!).")
 
-    # 6. AnalystAgent (All 20 Queries with Audited Period Provenance)
+    # 6. AnalystAgent (All 20 Queries)
     aa_fixes = get_analyst_answers()
-    analyst_provenance = (
-        "> **Regulatory Filing Lineage & Period Verification:**\n"
-        "> * **Reporting Period:** Q2 FY25 (Quarter Ended September 30, 2024) / FY24 Audited Statutory Financials.\n"
-        "> * **Filing Authority:** Disclosed in statutory compliance filings under Regulation 33 of SEBI (LODR) Regulations, 2015 / SEC Form 10-Q.\n"
-        "> * **Data Lineage:** Audited consolidated financial statements, investor presentation releases, and exchange transcripts.\n\n"
-    )
     for idx, new_ans in aa_fixes.items():
-        data["AnalystAgent"][idx - 1]["answer"] = analyst_provenance + new_ans
-    print(f"✓ AnalystAgent: Updated {len(aa_fixes)} answers with statutory provenance.")
+        data["AnalystAgent"][idx - 1]["answer"] = new_ans
+    print(f"✓ AnalystAgent: Updated {len(aa_fixes)} answers (All 20!).")
 
     # 7. ResearchAgent (All 20 Queries)
     ra_research = get_research_answers()
@@ -157,7 +145,7 @@ def build_all():
         5: f"### Limit Order Book Bid-Ask Queue & Market Order Matching\n\n```python\n{cs.LIMIT_ORDER_BOOK_CODE}\n```",
         6: f"### Historical Value at Risk (VaR) at 99% Confidence\n\n```python\n{cs.HISTORICAL_VAR_CVAR_CODE}\n```",
         7: f"### Sharpe Ratio & Sortino Ratio for Portfolio Returns\n\n```python\n{cs.SHARPE_SORTINO_CODE}\n```",
-        8: f"### Candlestick Pattern Scanner: Morning Star & Reversals\n\n```python\n{cs.CANDLESTICK_SCANNER_CODE}\n```",
+        8: f"### Candlestick Pattern Scanner: Morning Star & Evening Star Reversals\n\n```python\n{cs.MORNING_EVENING_STAR_CODE}\n```",
         9: f"### Bollinger Bands (Upper, Lower) & BandWidth Percentage\n\n```python\n{cs.BOLLINGER_BANDS_CODE}\n```",
         10: f"### Token-Bucket Rate Limiter with Thread-Safe Acquisition\n\n```python\n{cs.TOKEN_BUCKET_CODE}\n```",
         11: f"### Capital Asset Pricing Model (CAPM) Expected Return\n\n```python\n{cs.CAPM_CODE}\n```",
@@ -180,25 +168,30 @@ def build_all():
         json.dump(data, f, indent=2, ensure_ascii=False)
     print("Saved updated agent_240_full_queries_and_answers.json!")
 
-    # Build Markdown Artifact (Clean, professional, non-boastful)
-    artifact_path = r"C:\Users\daarv\.gemini\antigravity\brain\01d86101-610a-41a9-b7f6-b8f747b4895e\all_240_agent_queries_and_answers.md"
-    with open(artifact_path, "w", encoding="utf-8") as f:
-        f.write("# Aarka AI — Technical Query & Answer Reference Encyclopedia\n\n")
-        f.write("*12 Specialized Agents × 20 Queries | Comprehensive Technical Reference Repository*\n\n")
-        f.write("> **Notice & Technical Methodology:** This reference repository provides verified mathematical derivations, algorithmic implementations, and empirical data points across 240 benchmark queries. All algorithms are provided with runnable specifications and unit tests; financial models are educational and reference implementations.\n\n")
-        f.write("---\n\n")
+    # Build Markdown Artifacts (Clean, professional, non-boastful)
+    artifact_paths = [
+        r"C:\Users\daarv\.gemini\antigravity\brain\0ab8096b-7859-43ac-bab9-b723696e6be4\all_240_agent_queries_and_answers.md",
+        r"C:\Users\daarv\.gemini\antigravity\brain\01d86101-610a-41a9-b7f6-b8f747b4895e\all_240_agent_queries_and_answers.md"
+    ]
+    for artifact_path in artifact_paths:
+        os.makedirs(os.path.dirname(artifact_path), exist_ok=True)
+        with open(artifact_path, "w", encoding="utf-8") as f:
+            f.write("# Aarka AI — Technical Query & Answer Reference Encyclopedia\n\n")
+            f.write("*12 Specialized Agents × 20 Queries | Comprehensive Technical Reference Repository*\n\n")
+            f.write("> **Notice & Technical Methodology:** This reference repository provides verified mathematical derivations, algorithmic implementations, and empirical data points across 240 benchmark queries. All algorithms are provided with runnable specifications and unit tests; financial models are educational and reference implementations.\n\n")
+            f.write("---\n\n")
 
-        for agent, items in data.items():
-            f.write(f"## {agent} (20 Production Queries)\n\n")
-            for it in items:
-                idx = it["idx"]
-                q = it["query"]
-                ans = it["answer"]
-                f.write(f"### [Q{idx:02d}] {q}\n\n")
-                f.write(f"{ans}\n\n")
-                f.write("---\n\n")
+            for agent, items in data.items():
+                f.write(f"## {agent} (20 Production Queries)\n\n")
+                for it in items:
+                    idx = it["idx"]
+                    q = it["query"]
+                    ans = it["answer"]
+                    f.write(f"### [Q{idx:02d}] {q}\n\n")
+                    f.write(f"{ans}\n\n")
+                    f.write("---\n\n")
 
-    print(f"Saved updated Markdown artifact to {artifact_path}!")
+        print(f"Saved updated Markdown artifact to {artifact_path}!")
 
     # Regenerate Individual Files in encyclopedia/
     out_dir = os.path.join(root, "encyclopedia")

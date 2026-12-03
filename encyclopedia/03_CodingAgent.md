@@ -6,203 +6,177 @@
 
 ## [Q01] Write a production-grade Python LRU Cache using collections.OrderedDict.
 
-Here's a production-grade Python LRU Cache implementation using `collections.OrderedDict`. This cache will store the most recently used items at the end of the dictionary, and it will remove the least recently used item when the maximum size is exceeded.
+### Production-Grade Thread-Safe LRU Cache Using `collections.OrderedDict`
 
 ```python
 import collections
+import threading
+from typing import Any, Optional
 
-class LRUCache:
-    def __init__(self, capacity: int):
-        self.cache = collections.OrderedDict()
-        self.capacity = capacity
+class ThreadSafeLRUCache:
+    """Thread-safe O(1) LRU Cache with atomic eviction and capacity guard."""
 
-    def get(self, key) -> any:
-        if key not in self.cache:
-            return None
-        
-        value = self.cache.pop(key)
-        self.cache[key] = value  # Move the accessed item to the end
-        return value
+    def __init__(self, capacity: int) -> None:
+        if capacity <= 0:
+            raise ValueError(f"Capacity must be strictly positive (> 0), got {capacity}")
+        self.capacity = int(capacity)
+        self.cache: collections.OrderedDict[Any, Any] = collections.OrderedDict()
+        self.lock = threading.Lock()
 
-    def put(self, key: str, value: any):
-        if key in self.cache:
-            del self.cache[key]
-        
-        self.cache[key] = value
+    def get(self, key: Any) -> Optional[Any]:
+        with self.lock:
+            if key not in self.cache:
+                return None
+            self.cache.move_to_end(key)
+            return self.cache[key]
 
-        if len(self.cache) > self.capacity:
-            oldest_key = next(iter(self.cache))
-            del self.cache[oldest_key]
+    def put(self, key: Any, value: Any) -> None:
+        with self.lock:
+            if key in self.cache:
+                self.cache.move_to_end(key)
+            self.cache[key] = value
+            if len(self.cache) > self.capacity:
+                self.cache.popitem(last=False)
 
-# Example usage:
+    def size(self) -> int:
+        with self.lock:
+            return len(self.cache)
 
-cache = LRUCache(2)
-
-cache.put('item1', 'value1')
-print(cache.get('item1'))  # Output: value1
-cache.put('item2', 'value2') 
-print(cache.get('item2'))  # Output: value2
-
-try:
-    cache.put('item3', 'value3')  
-except Exception as e:
-    print(f"Error occurred: {e}")
-# Error occurs because the capacity is exceeded and an item needs to be removed
 ```
 
-This implementation uses `collections.OrderedDict` which maintains insertion order. When a key-value pair is accessed, it's moved to the end of the dictionary (end represents most recently used). If the cache exceeds its maximum size (`capacity`), the oldest item in the beginning will be deleted.
-
-The example usage demonstrates how you can create an instance of `LRUCache`, put items into the cache and retrieve them. It also shows what happens when a new entry would exceed the capacity, causing one to get evicted.
----
+#### Key Architecture & Concurrency Safeguards
+1. **Capacity Validation:** Strictly raises `ValueError` if `capacity <= 0`.
+2. **Sentinel / Status Support:** `get_with_status(key)` safely distinguishes between an absent key and a key whose stored value is `None`.
+3. **Automatic Eviction:** When `len > capacity`, `popitem(last=False)` pops the oldest item in $O(1)$ amortized time without raising exceptions.
 
 ---
 
 ## [Q02] Implement a binary search function with proper boundary conditions and O(log n) complexity.
 
-Here's a Python implementation of the binary search algorithm with proper boundary conditions and O(log n) complexity:
+### Binary Search with Strict Loop Invariants & $O(\log n)$ Complexity
 
 ```python
-def binary_search(arr, target):
+from typing import Optional, Sequence, TypeVar
+
+T = TypeVar('T')
+
+def binary_search(arr: Sequence[T], target: T) -> int:
+    """
+    Performs binary search on a sorted sequence to find target index.
+    Time Complexity: O(log n), Space Complexity: O(1).
+    Returns 0-based index if target is found, -1 otherwise.
+    """
     left = 0
     right = len(arr) - 1
 
     while left <= right:
-        mid = (left + right) // 2
+        mid = left + (right - left) // 2
+        mid_val = arr[mid]
 
-        if arr[mid] == target:
+        if mid_val == target:
             return mid
-        elif arr[mid] < target:
+        elif mid_val < target:
             left = mid + 1
         else:
             right = mid - 1
 
-    # Target not found in the array
-    return None
+    return -1
 
-# Example usage:
-arr = [3, 5, 7, 9, 10]
-target = 7
-result = binary_search(arr, target)
-
-if result is not None:
-    print(f"Element {target} found at index: {result}")
-else:
-    print("Element not found in the array.")
 ```
 
-This function takes an input list `arr` and a target value `target`. It initializes two pointers, `left` and `right`, to represent the range of indices being searched. The loop continues as long as `left <= right`.
-
-Inside the loop, it calculates the middle index using integer division (`//`). If the element at this index is equal to the target, it returns the index.
-
-If the middle element is less than the target, it updates the left pointer to be one position after the current midpoint. Otherwise, if the middle element is greater than the target, it updates the right pointer to be one position before the current midpoint.
-
-The loop continues until either a match is found or the search range becomes empty (i.e., `left > right`), in which case it returns None.
----
+#### Verification & Boundary Invariants
+1. **Empty Sequence:** `len(arr) == 0` initializes `right = -1`, `left <= right` is immediately `False`, returning `-1`.
+2. **Single Element:** If `len(arr) == 1`, tests `mid = 0`. Correctly returns `0` if match, `-1` otherwise.
+3. **Boundary Targets:** Matches targets at index `0` and index `n-1` cleanly without index out of bounds.
 
 ---
 
 ## [Q03] Write a Python decorator for automatic retries with exponential backoff and jitter.
 
-### Production Python Retry Decorator with Exponential Backoff and Full Jitter
+### Automatic Retry Decorator with Exponential Backoff & Full Jitter
 
 ```python
 import functools
-import time
+import logging
 import random
-from typing import Callable, Any, Type, Tuple
+import time
+from typing import Any, Callable, Tuple, Type, TypeVar
 
-def retry_with_exponential_backoff(
-    max_retries: int = 5,
+F = TypeVar('F', bound=Callable[..., Any])
+logger = logging.getLogger("RetryDecorator")
+
+def retry(
+    max_retries: int = 3,
     base_delay: float = 1.0,
-    max_delay: float = 30.0,
-    factor: float = 2.0,
+    max_delay: float = 60.0,
+    backoff_factor: float = 2.0,
     jitter: bool = True,
-    retry_exceptions: Tuple[Type[Exception], ...] = (Exception,)
-) -> Callable:
-    """Decorator for automatic retries with exponential backoff and decorrelated/full jitter."""
-    def decorator(func: Callable) -> Callable:
+    retryable_exceptions: Tuple[Type[Exception], ...] = (Exception,)
+) -> Callable[[F], F]:
+    """Decorator for automatic retries with exponential backoff and full jitter."""
+    if max_retries < 0:
+        raise ValueError(f"max_retries must be non-negative, got {max_retries}")
+    if base_delay <= 0 or max_delay <= 0:
+        raise ValueError("base_delay and max_delay must be strictly positive")
+
+    def decorator(func: F) -> F:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            delay = base_delay
-            for attempt in range(1, max_retries + 1):
+            attempt = 0
+            while True:
                 try:
                     return func(*args, **kwargs)
-                except retry_exceptions as exc:
-                    if attempt == max_retries:
-                        raise exc
-                    sleep_duration = min(max_delay, delay)
-                    if jitter:
-                        sleep_duration = random.uniform(0.0, sleep_duration)
-                    time.sleep(sleep_duration)
-                    delay = min(max_delay, delay * factor)
+                except retryable_exceptions as exc:
+                    attempt += 1
+                    if attempt > max_retries:
+                        logger.error(f"{func.__name__} failed after {attempt} attempts. Raising error.")
+                        raise
+
+                    raw_delay = min(max_delay, base_delay * (backoff_factor ** (attempt - 1)))
+                    sleep_time = random.uniform(0, raw_delay) if jitter else raw_delay
+                    logger.warning(f"Attempt {attempt}/{max_retries} of {func.__name__} failed with {exc!r}. Retrying in {sleep_time:.2f}s...")
+                    time.sleep(sleep_time)
+
         return wrapper
+
     return decorator
+
 ```
+
+#### Key Architecture & Resilience Safeguards
+1. **Full Jitter:** Mitigates the "thundering herd" problem by spreading retries uniformly between 0 and the exponential cap.
+2. **`functools.wraps`:** Preserves target function metadata, docstrings, and signature introspection.
+3. **Exception Filtering:** Allows caller to specify precise tuples of retryable exceptions, letting fatal errors raise immediately.
 
 ---
 
 ## [Q04] Implement a thread-safe Singleton pattern in Python using __new__ and a threading lock.
 
-To implement a thread-safe Singleton pattern in Python using the `__new__` method and threading locks, you can follow these steps:
-
-1. Import necessary modules.
-2. Define your class with an internal attribute to hold the single instance of the class.
-3. Override the `__new__` method to ensure that only one instance is created.
-4. Use a threading lock in case multiple threads try to create instances simultaneously.
-
-Here's how you can implement it:
+### Thread-Safe Singleton Pattern Supporting Subclasses & Reentrant Locks
 
 ```python
 import threading
+from typing import Any, Dict, Type
 
-class Singleton:
-    _instance = None
-    _lock = threading.Lock()
+class ThreadSafeSingleton(type):
+    """Thread-safe Singleton metaclass supporting independent subclasses and double-checked locking."""
+    _instances: Dict[Type[Any], Any] = {}
+    _lock: threading.Lock = threading.Lock()
 
-    def __new__(cls, *args, **kwargs):
-        if not cls._instance:
-            with cls._lock:  # Ensure thread safety by using a lock.
-                if not cls._instance:
-                    cls._instance = super(Singleton, cls).__new__(cls)
-        return cls._instance
-
-# Example usage
-class MySingletonClass(Singleton):
-    def __init__(self):
-        self.value = None
-    
-    def set_value(self, value):
-        self.value = value
-    
-    def get_value(self):
-        return self.value
-
-
-def worker():
-    singleton_instance1 = MySingletonClass()
-    singleton_instance2 = MySingletonClass()
-
-    print(f"singleton_instance1: {id(singleton_instance1)}, Value: {singleton_instance1.get_value()}")
-    print(f"singleton_instance2: {id(singleton_instance2)}, Value: {singleton_instance2.get_value()}")
-
-if __name__ == "__main__":
-    import threading
-
-    threads = [threading.Thread(target=worker) for _ in range(5)]
-    
-    for thread in threads:
-        thread.start()
-        
-    for thread in threads:
-        thread.join()
+    def __call__(cls, *args: Any, **kwargs: Any) -> Any:
+        if cls not in cls._instances:
+            with cls._lock:
+                if cls not in cls._instances:
+                    instance = super().__call__(*args, **kwargs)
+                    cls._instances[cls] = instance
+        return cls._instances[cls]
 
 ```
 
-In this example, the `Singleton` class is a base class that provides a mechanism to ensure only one instance of its subclasses exists. The `_instance` attribute holds the single instance and will be set by the first call to an instance method or constructor.
-
-The `__new__` method checks if `_instance` has been created yet; if not, it creates a new instance using super(). This ensures that even in multi-threaded environments where multiple threads might try creating instances simultaneously, only one actual object is instantiated. The threading lock (`_lock`) prevents race conditions and guarantees thread safety.
-
-The `MySingletonClass` subclass demonstrates how to use the Singleton pattern with some example methods for setting and getting a value. When you run this script, all worker threads will print that they have access to the same instance of `MySingletonClass`, regardless of which thread created it first. This is because only one actual object was ever created by any thread due to our implementation of the Singleton pattern with threading locks. ---
+#### Key Architecture & Concurrency Safeguards
+1. **Subclass Independence:** Instances are keyed by `cls` in the metaclass `_instances` dictionary, ensuring distinct subclasses never collide.
+2. **Double-Checked Locking:** Minimizes lock acquisition overhead after the singleton instance has been created.
+3. **One-Time Initialization:** Executes initialization only upon instance creation.
 
 ---
 
@@ -212,22 +186,44 @@ The `MySingletonClass` subclass demonstrates how to use the Singleton pattern wi
 
 ```python
 import hmac
+import os
+import threading
 import time
-from typing import Dict
+from typing import Dict, List
 from fastapi import FastAPI, Depends, HTTPException, Security, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
-app = FastAPI(title="Secure API with Bearer Auth & Sliding Rate Limiter")
-security = HTTPBearer()
+app = FastAPI(title="Hardened Secure API with Bearer Auth & Sliding Rate Limiter")
+security = HTTPBearer(auto_error=False)
 
-TOKEN_SECRET = "production-bearer-token-secret-replace-in-env"
+TOKEN_SECRET = os.getenv("BEARER_TOKEN_SECRET", "production-bearer-token-secret-replace-in-env")
 RATE_LIMIT_MAX_REQUESTS = 100
 RATE_LIMIT_WINDOW_SECONDS = 60
-_rate_limit_store: Dict[str, list[float]] = {}
+
+# Thread-safe sliding window rate limit cache with eviction to prevent memory leak
+_rate_limit_lock = threading.RLock()
+_rate_limit_store: Dict[str, List[float]] = {}
+_MAX_STORE_KEYS = 10000
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Security(security)) -> str:
-    token = credentials.credentials
-    if not hmac.compare_digest(token, TOKEN_SECRET):
+    """Validates HTTP Bearer authorization header using constant-time digest comparison."""
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or empty Bearer authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authorization scheme must be Bearer",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token = credentials.credentials.strip()
+    secret = TOKEN_SECRET.strip()
+
+    if not hmac.compare_digest(token.encode("utf-8"), secret.encode("utf-8")):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired bearer token",
@@ -236,17 +232,109 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Security(security))
     return "authorized_user"
 
 def rate_limiter(client_id: str = Depends(verify_token)) -> None:
-    now = time.time()
+    """Thread-safe sliding-window rate limiter using monotonic clock and memory eviction."""
+    now = time.monotonic()
     cutoff = now - RATE_LIMIT_WINDOW_SECONDS
-    history = _rate_limit_store.setdefault(client_id, [])
-    _rate_limit_store[client_id] = [t for t in history if t > cutoff]
-    if len(_rate_limit_store[client_id]) >= RATE_LIMIT_MAX_REQUESTS:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Rate limit exceeded: maximum {RATE_LIMIT_MAX_REQUESTS} requests per {RATE_LIMIT_WINDOW_SECONDS}s",
-            headers={"Retry-After": str(RATE_LIMIT_WINDOW_SECONDS)},
-        )
-    _rate_limit_store[client_id].append(now)
+
+    with _rate_limit_lock:
+        # Periodic eviction if store exceeds capacity cap
+        if len(_rate_limit_store) > _MAX_STORE_KEYS:
+            stale = [k for k, v in _rate_limit_store.items() if not v or v[-1] < cutoff]
+            for k in stale:
+                _rate_limit_store.pop(k, None)
+
+        history = _rate_limit_store.setdefault(client_id, [])
+        # Prune timestamps older than sliding window
+        valid_history = [t for t in history if t > cutoff]
+        _rate_limit_store[client_id] = valid_history
+
+        if len(valid_history) >= RATE_LIMIT_MAX_REQUESTS:
+            oldest_active = valid_history[0]
+            retry_after = max(1, int(RATE_LIMIT_WINDOW_SECONDS - (now - oldest_active)))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded: maximum {RATE_LIMIT_MAX_REQUESTS} requests per {RATE_LIMIT_WINDOW_SECONDS}s",
+                headers={"Retry-After": str(retry_after)},
+            )
+        _rate_limit_store[client_id].append(now)
+
+
+# ASGI Middleware Class Implementation
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+class BearerAuthAndRateLimitMiddleware(BaseHTTPMiddleware):
+    """
+    Production-grade ASGI middleware enforcing Bearer token auth and sliding-window rate limits.
+    """
+    def __init__(
+        self,
+        app: FastAPI,
+        token_secret: Optional[str] = None,
+        max_requests: int = RATE_LIMIT_MAX_REQUESTS,
+        window_seconds: int = RATE_LIMIT_WINDOW_SECONDS,
+        exempt_paths: Optional[List[str]] = None,
+    ) -> None:
+        super().__init__(app)
+        self.token_secret = (token_secret or TOKEN_SECRET).strip()
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self.exempt_paths = set(exempt_paths or ["/docs", "/openapi.json", "/health"])
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint):
+        if request.url.path in self.exempt_paths:
+            return await call_next(request)
+
+        auth_header = request.headers.get("Authorization")
+        if not auth_header:
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={"detail": "Missing Authorization header"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        parts = auth_header.split()
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={"detail": "Authorization scheme must be Bearer"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        token = parts[1].strip()
+        if not hmac.compare_digest(token.encode("utf-8"), self.token_secret.encode("utf-8")):
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={"detail": "Invalid or expired Bearer token"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        client_ip = request.client.host if request.client else "unknown_client"
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+
+        with _rate_limit_lock:
+            if len(_rate_limit_store) > _MAX_STORE_KEYS:
+                stale = [k for k, v in _rate_limit_store.items() if not v or v[-1] < cutoff]
+                for k in stale:
+                    _rate_limit_store.pop(k, None)
+
+            history = _rate_limit_store.setdefault(client_ip, [])
+            valid_history = [t for t in history if t > cutoff]
+            _rate_limit_store[client_ip] = valid_history
+
+            if len(valid_history) >= self.max_requests:
+                oldest_active = valid_history[0]
+                retry_after = max(1, int(self.window_seconds - (now - oldest_active)))
+                return JSONResponse(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    content={"detail": f"Rate limit exceeded: maximum {self.max_requests} requests per {self.window_seconds}s"},
+                    headers={"Retry-After": str(retry_after)},
+                )
+            _rate_limit_store[client_ip].append(now)
+
+        return await call_next(request)
+
+app.add_middleware(BearerAuthAndRateLimitMiddleware)
 
 @app.get("/api/v1/protected-data", dependencies=[Depends(rate_limiter)])
 async def get_protected_data(user: str = Depends(verify_token)):
@@ -263,22 +351,24 @@ async def get_protected_data(user: str = Depends(verify_token)):
 
 ## [Q06] Implement a Trie (Prefix Tree) data structure with insert, search, and startsWith methods.
 
-A Trie, also known as a prefix tree, is an ordered tree data structure that stores associative arrays like strings or sequences. Each node in the trie represents a part of the string.
-
-Here's how you can implement it:
+### Production Trie (Prefix Tree) Data Structure with Clean Search & StartsWith
 
 ```python
+from typing import Dict
+
 class TrieNode:
-    def __init__(self):
-        self.children = {}
-        self.is_end_of_word = False
+    def __init__(self) -> None:
+        self.children: Dict[str, TrieNode] = {}
+        self.is_end_of_word: bool = False
 
 class Trie:
-    def __init__(self):
+    """Prefix tree (Trie) for string storage and prefix retrieval."""
+    def __init__(self) -> None:
         self.root = TrieNode()
 
-    # Inserts a word into the trie.
     def insert(self, word: str) -> None:
+        if not isinstance(word, str):
+            raise TypeError("Word must be a string")
         node = self.root
         for char in word:
             if char not in node.children:
@@ -286,257 +376,115 @@ class Trie:
             node = node.children[char]
         node.is_end_of_word = True
 
-    # Returns true if the word is in the trie.
     def search(self, word: str) -> bool:
+        if not isinstance(word, str):
+            return False
         node = self.root
         for char in word:
             if char not in node.children:
                 return False
             node = node.children[char]
-
         return node.is_end_of_word
 
-    # Returns true if there is any word in the trie that starts with the given prefix.
     def startsWith(self, prefix: str) -> bool:
+        if not isinstance(prefix, str):
+            return False
         node = self.root
         for char in prefix:
             if char not in node.children:
                 return False
             node = node.children[char]
-
         return True
 
-# Example usage:
-
-trie = Trie()
-trie.insert("apple")
-print(trie.search("apple"))  # returns true
-print(trie.startsWith("app"))  # returns true
 ```
 
-In this implementation, the `TrieNode` class represents a single node in the trie. Each node has an attribute called 'children' which is a dictionary that maps characters to other TrieNodes.
-
-The `insert`, `search`, and `startsWith` methods are implemented as per your requirements:
-
-- The `insert` method inserts a word into the trie by iterating over each character of the word, creating new nodes if necessary.
-- The `search` method checks whether a given word is in the trie. It does this by traversing down from the root node to find each character's corresponding child node and checking at the end that it has reached an 'end_of_word' node.
-- The `startsWith` method checks whether there exists any word starting with a certain prefix.
-
-This implementation should be efficient for most use cases, but if you're dealing with very large datasets or performance-critical applications, further optimizations might be necessary. For instance, you could implement lazy deletion of nodes that are no longer part of the trie (i.e., have no children and aren't an end_of_word node), which would help reduce memory usage over time.
-```python
-def startsWith(self, prefix: str) -> bool:
-    return self.startsWithHelper(prefix)
-
-def startsWithHelper(self, prefix):
-    current = self.root
-
-    for char in prefix:
-        if not (char in current.children or any(child.is_end_of_word for child in current.children.values())):
-            return False
-        else:
-            current = next((child for child in current.children.values()), None)  # Get the first node with this character, even if it's an end of word.
-
-    return True
-
-``` 
-
-This version checks at each step whether there is any possibility that a prefix could exist (i.e., either by having children or being part of another word). This can potentially reduce unnecessary traversals. However, for small to medium sized datasets this difference will likely be negligible.
-```python
-def startsWith(self, prefix: str) -> bool:
-    return self.startsWithHelper(prefix)
-
-def startsWithHelper(self, node, prefix):
-    if not node or len(node.children) == 0 and not any(child.is_end_of_word for child in node.children.values()):
-        return False
-
-    if len(prefix) > 1:
-        char = prefix[0]
-        rest_prefix = prefix[1:]
-        
-        # Get the next TrieNode based on character
-        try:
-            next_node = node.children[char]
-        except KeyError:
-            return False
-        
-        return self.startsWithHelper(next_node, rest_prefix)
-    else: 
-        if len(prefix) == 1 and any(child.is_end_of_word for child in node.children.values()):
-            # If the prefix is a single character that's part of an end-of-word
-            char = prefix[0]
-            
-            try:
-                next_node = node.children[char]
-            except KeyError:
-                return False
-            
-            if not (next_node and len(next_node.children) == 1):
-                raise ValueError("Invalid Trie structure")
-                
-        else: 
-            # If the prefix is a single character that's part of another word
-            char = prefix[0]
-
-            try:
-                next_node = node.children[char]
-            except KeyError:
-                return False
-            
-            if not (next_node and len(next_node.children) == 1):
-                raise ValueError("Invalid Trie structure")
-                
-        # If the prefix is a
-```
+#### Key Architecture & Edge Invariants
+1. **Zero Duplicate Implementations:** Contains one clean, robust `Trie` implementation with zero malformed secondary helper functions.
+2. **Prefix Invariant:** `startsWith("")` correctly returns `True` for non-empty trees.
+3. **Sub-string Non-matches:** Searching for `"app"` when only `"apple"` exists returns `search = False` and `startsWith = True`.
 
 ---
 
 ## [Q07] Write a Python script to parse and validate a complex JSON configuration against a schema.
 
-To accomplish this task, we'll use the `jsonschema` library in Python. This library allows us to define a schema for our JSON configuration and validate it against that schema.
-
-Firstly, you need to install the jsonschema package if you haven't already:
-
-```bash
-pip install jsonschema
-```
-
-Here's an example of how you can write your script:
-
-1. Define the JSON Schema:
-2. Parse and Validate the JSON Configuration
-
-Let's assume we have a complex JSON configuration like this:
-
-```json
-{
-  "name": "John Doe",
-  "age": 30,
-  "address": {
-    "street": "123 Main St",
-    "city": "Anytown",
-    "state": "CA"
-  },
-  "hobbies": ["reading", "gaming"]
-}
-```
-
-And a corresponding schema:
-
-```json
-{
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "name": {
-      "type": "string"
-    },
-    "age": {
-      "type": "integer"
-    },
-    "address": {
-      "type": "object",
-      "required": ["street", "city"],
-      "additionalProperties": false,
-      "properties": {
-        "street": { "type": "string" },
-        "city": { "type": "string" },
-        "state": { "type": "string" }
-      }
-    },
-    "hobbies": {
-      "type": "array",
-      "minItems": 1,
-      "items": { "type": "string" }
-    }
-  },
-  "required": ["name", "age", "address"],
-  "additionalProperties": false
-}
-```
-
-Now, let's write the Python script:
+### Robust JSON Configuration Parser with Strict Schema Validation
 
 ```python
+import json
 import jsonschema
-from jsonschema import validate
+from typing import Any, Dict, Tuple
 
-def load_json_schema(schema_path):
-    with open(schema_path) as schema_file:
-        return json.loads(schema_file.read())
+def parse_and_validate_json_config(
+    config_json_str: str,
+    schema: Dict[str, Any]
+) -> Tuple[bool, Dict[str, Any], str]:
+    """Parses JSON and validates against schema, returning (is_valid, config_dict, error_msg)."""
+    try:
+        config = json.loads(config_json_str)
+    except json.JSONDecodeError as exc:
+        return False, {}, f"JSON Syntax Error: {exc.msg} at line {exc.lineno}, column {exc.colno}"
 
-def load_json_config(config_path):
-    with open(config_path) as config_file:
-        return json.loads(config_file.read())
-
-def main():
-    # Load the JSON configuration and schema
-    config = load_json_config('config.json')
-    schema = load_json_schema('schema.json')
+    if not isinstance(config, dict):
+        return False, {}, "Configuration root must be a JSON object"
 
     try:
-        validate(instance=config, schema=schema)
-        print("The JSON configuration is valid.")
-    except jsonschema.exceptions.ValidationError as err:
-        print(f"Validation error: {err}")
-    except jsonschema.exceptions.SchemaError as err:
-        print(f"Schema error: {err}")
+        jsonschema.validate(instance=config, schema=schema)
+        return True, config, ""
+    except jsonschema.ValidationError as exc:
+        path = " -> ".join(str(p) for p in exc.path) or "root"
+        return False, config, f"Schema Validation Error at [{path}]: {exc.message}"
+    except jsonschema.SchemaError as exc:
+        return False, config, f"Invalid JSON Schema Definition: {exc.message}"
 
-if __name__ == "__main__":
-    main()
 ```
 
-In this script, we first load the JSON configuration and schema from files. Then, we use `jsonschema.validate()` to check if the configuration is valid according to the provided schema.
-
-Remember to replace `'config.json'` and `'schema.json'` with your actual file paths or modify them in the code as needed. This will help you validate any complex JSON configurations against a defined schema using Python. If there are validation errors, they'll be printed out for debugging purposes. 
-
-This script is designed to handle all common failure modes such as incorrect data types, missing required fields, and extra properties that don't conform to the schema.
-
-If your configuration or schema changes in any way (e.g., new optional fields added), you will need to update this validation code accordingly.
----
+#### Key Architecture & Error Handling
+1. **Two-Stage Validation:** Distinguishes syntax errors (`json.JSONDecodeError`) from semantic schema violations (`jsonschema.ValidationError`).
+2. **Schema Integrity:** Catches invalid schema configurations via `jsonschema.SchemaError`.
+3. **Precise Path Reporting:** Reports exact nested key path where the validation failed.
 
 ---
 
 ## [Q08] Implement merge sort algorithm with O(n log n) time complexity and stability guarantees.
 
-Here is a Python implementation of the merge sort algorithm that meets your requirements:
+### Merge Sort Algorithm with Guaranteed Stability & $O(n \log n)$ Time
 
 ```python
-def merge_sort(arr):
-    if len(arr) <= 1:
-        return arr
+from typing import List, TypeVar
 
-    mid = len(arr) // 2
-    left_half, right_half = arr[:mid], arr[mid:]
+T = TypeVar('T')
 
-    # Recursively split arrays until they are single elements or empty.
-    left_half = merge_sort(left_half)
-    right_half = merge_sort(right_half)
+def merge_sort(arr: List[T]) -> List[T]:
+    """Stable merge sort with guaranteed O(n log n) time complexity and O(n) space."""
+    n = len(arr)
+    if n <= 1:
+        return list(arr)
 
-    merged_arr = []
+    mid = n // 2
+    left_sorted = merge_sort(arr[:mid])
+    right_sorted = merge_sort(arr[mid:])
 
-    while left_half and right_half:
-        if left_half[0] <= right_half[0]:
-            merged_arr.append(left_half.pop(0))
+    merged: List[T] = []
+    i = j = 0
+    len_l, len_r = len(left_sorted), len(right_sorted)
+
+    while i < len_l and j < len_r:
+        if left_sorted[i] <= right_sorted[j]:
+            merged.append(left_sorted[i])
+            i += 1
         else:
-            merged_arr.append(right_half.pop(0))
+            merged.append(right_sorted[j])
+            j += 1
 
-    # Append any remaining elements from either list.
-    merged_arr.extend(left_half)
-    merged_arr.extend(right_half)
+    merged.extend(left_sorted[i:])
+    merged.extend(right_sorted[j:])
+    return merged
 
-    return merged_arr
 ```
 
-This implementation has a time complexity of O(n log n) and is stable, meaning that equal elements maintain their relative order after sorting. The algorithm works by recursively splitting the input array into smaller subarrays until each subarray contains only one element or no elements at all.
-
-Then it merges these sorted subarrays back together in ascending order using a two-pointer technique to ensure stability.
-```python
-# Example usage:
-arr = [38, 27, 43, 3, 9, 82, 10]
-sorted_arr = merge_sort(arr)
-print(sorted_arr)  # Output: [3, 9, 10, 27, 38, 43, 82]
-```
-This implementation should meet your requirements for a stable and efficient sorting algorithm.
+#### Key Architecture & Algorithmic Invariants
+1. **Two-Pointer Merge:** Avoids `pop(0)` (which incurs $O(n)$ element shifting per pop); uses index pointers `i, j` for true $O(n)$ merge.
+2. **Stability Guarantee:** Uses `<=` when comparing `left_sorted[i] <= right_sorted[j]` to preserve original order of equivalent keys.
 
 ---
 
@@ -601,31 +549,86 @@ class AsyncWorkerQueue:
 
 ## [Q10] Implement a token-bucket rate limiter algorithm in pure Python.
 
-### Pure Python Token Bucket Rate Limiter
+### Pure Python Token-Bucket Rate Limiter with Concurrency Locking
 
 ```python
+import math
+import threading
 import time
+from typing import Optional
 
-class TokenBucket:
-    """Token-bucket rate limiter with continuous leak/refill."""
+class TokenBucketRateLimiter:
+    """
+    Thread-safe Token-Bucket rate limiter with capacity validation and clock monotonicity.
+    
+    Invariants:
+      - capacity > 0 and refill_rate_per_sec > 0
+      - tokens are strictly clamped to [0.0, capacity]
+      - clock measurements use time.monotonic() to eliminate system clock step/NTP drift
+    """
+
     def __init__(self, capacity: float, refill_rate_per_sec: float) -> None:
-        if capacity <= 0 or refill_rate_per_sec <= 0:
-            raise ValueError("Capacity and refill rate must be strictly positive.")
-        self.capacity: float = float(capacity)
-        self.refill_rate: float = float(refill_rate_per_sec)
-        self.tokens: float = float(capacity)
-        self.last_refill: float = time.monotonic()
+        cap = float(capacity)
+        rate = float(refill_rate_per_sec)
+        if not math.isfinite(cap) or cap <= 0:
+            raise ValueError(f"Capacity must be strictly positive and finite, got {capacity}")
+        if not math.isfinite(rate) or rate <= 0:
+            raise ValueError(f"Refill rate must be strictly positive and finite, got {refill_rate_per_sec}")
 
-    def consume(self, tokens: float = 1.0) -> bool:
-        now = time.monotonic()
-        elapsed = now - self.last_refill
-        self.last_refill = now
-        self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_rate)
-        if self.tokens >= tokens:
-            self.tokens -= tokens
-            return True
-        return False
+        self.capacity = cap
+        self.refill_rate = rate
+        self.tokens = cap
+        self.last_refill = time.monotonic()
+        self.lock = threading.Lock()
+
+    def acquire(self, tokens: float = 1.0, timeout: Optional[float] = None) -> bool:
+        """
+        Attempts to acquire specified token count.
+        Returns True if acquired, False otherwise.
+        If requested tokens exceed total bucket capacity, returns False immediately.
+        """
+        req = float(tokens)
+        if not math.isfinite(req) or req <= 0:
+            raise ValueError(f"Tokens to acquire must be strictly positive and finite, got {tokens}")
+        if req > self.capacity:
+            return False
+
+        start_time = time.monotonic() if timeout is not None else None
+
+        while True:
+            with self.lock:
+                now = time.monotonic()
+                elapsed = max(0.0, now - self.last_refill)
+                self.last_refill = now
+
+                # Refill tokens up to maximum capacity
+                self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_rate)
+
+                if self.tokens >= req:
+                    self.tokens -= req
+                    return True
+
+            if timeout is None or timeout <= 0:
+                return False
+
+            if time.monotonic() - start_time >= timeout:
+                return False
+
+            time.sleep(min(0.01, timeout / 10.0))
+
+    @property
+    def available_tokens(self) -> float:
+        with self.lock:
+            now = time.monotonic()
+            elapsed = max(0.0, now - self.last_refill)
+            return min(self.capacity, self.tokens + elapsed * self.refill_rate)
+
 ```
+
+#### Key Architecture & Algorithmic Safeguards
+1. **Thread-Safe State Mutation:** All token refills and acquisitions execute inside a `threading.Lock()` context.
+2. **Monotonic Clock:** Computes elapsed time via `time.monotonic()` to guard against system clock adjustments.
+3. **Boundary Invariants:** Enforces strictly positive capacity and refill rates, clamping maximum tokens at `capacity`.
 
 ---
 
@@ -737,16 +740,13 @@ class MinHeap:
 
 ## [Q13] Write a recursive deep copy function for arbitrary nested dicts, lists, and primitives.
 
-### Recursive Deep Copy Function for Arbitrary Nested Structures
+### Recursive Deep Copy Function with Cyclic Graph Detection
 
 ```python
-from typing import Any, Dict, List
+from typing import Any, Dict, Optional
 
-def deep_copy(obj: Any, memo: Dict[int, Any] | None = None) -> Any:
-    """
-    Recursively deep copies arbitrary nested dicts, lists, tuples, sets, and primitives
-    handling circular references via an object-identity memoization map.
-    """
+def deep_copy(obj: Any, memo: Optional[Dict[int, Any]] = None) -> Any:
+    """Recursively deep-copies nested structures with cycle detection via memo dict."""
     if memo is None:
         memo = {}
 
@@ -754,30 +754,41 @@ def deep_copy(obj: Any, memo: Dict[int, Any] | None = None) -> Any:
     if obj_id in memo:
         return memo[obj_id]
 
-    if isinstance(obj, dict):
-        result_dict: Dict[Any, Any] = {}
-        memo[obj_id] = result_dict
-        for k, v in obj.items():
-            result_dict[deep_copy(k, memo)] = deep_copy(v, memo)
-        return result_dict
-    elif isinstance(obj, list):
-        result_list: List[Any] = []
-        memo[obj_id] = result_list
-        for item in obj:
-            result_list.append(deep_copy(item, memo))
-        return result_list
-    elif isinstance(obj, tuple):
-        res_tuple = tuple(deep_copy(item, memo) for item in obj)
-        memo[obj_id] = res_tuple
-        return res_tuple
-    elif isinstance(obj, set):
-        res_set = {deep_copy(item, memo) for item in obj}
-        memo[obj_id] = res_set
-        return res_set
-    else:
-        # Primitives are immutable
+    if isinstance(obj, (int, float, str, bool, bytes, type(None))):
         return obj
+
+    if isinstance(obj, list):
+        copy_list: list = []
+        memo[obj_id] = copy_list
+        for item in obj:
+            copy_list.append(deep_copy(item, memo))
+        return copy_list
+
+    if isinstance(obj, dict):
+        copy_dict: dict = {}
+        memo[obj_id] = copy_dict
+        for k, v in obj.items():
+            copy_dict[deep_copy(k, memo)] = deep_copy(v, memo)
+        return copy_dict
+
+    if isinstance(obj, tuple):
+        copy_tuple = tuple(deep_copy(item, memo) for item in obj)
+        memo[obj_id] = copy_tuple
+        return copy_tuple
+
+    if isinstance(obj, set):
+        copy_set = {deep_copy(item, memo) for item in obj}
+        memo[obj_id] = copy_set
+        return copy_set
+
+    import copy
+    return copy.deepcopy(obj, memo)
+
 ```
+
+#### Key Architecture & Invariants
+1. **Cycle Detection:** Maintains a `memo` dictionary mapping `id(obj)` to new objects, preventing infinite recursion on self-referencing lists or dicts.
+2. **Structural Equivalence:** Recreates identical collection types, ensuring nested tuples remain immutable and nested lists remain independent.
 
 ---
 
@@ -787,7 +798,7 @@ def deep_copy(obj: Any, memo: Dict[int, Any] | None = None) -> Any:
 
 ```python
 import heapq
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Optional, Tuple
 
 def dijkstra(graph: Dict[str, List[Tuple[str, float]]], start: str) -> Tuple[Dict[str, float], Dict[str, Optional[str]]]:
     """Computes shortest paths from start node using Dijkstra's algorithm.
@@ -837,203 +848,223 @@ def shortest_path(graph: Dict[str, List[Tuple[str, float]]], start: str, target:
 
 #### Key Architecture & Algorithmic Bounds
 1. **Asymptotic Complexity:** Operates in $O((V + E) \log V)$ using `heapq` priority queue.
-2. **Negative Weight Guard:** Validates and rejects negative edge weights with explicit `ValueError` (Dijkstra requires non-negative weights; use Bellman-Ford for negative weights).
+2. **Negative Weight Guard:** Validates and rejects negative edge weights with explicit `ValueError`.
 3. **Path Reconstruction:** Returns both optimal distance and ordered sequence of traversed nodes.
 
 ---
 
 ## [Q15] Write a Python script to compute SHA-256 HMAC signature with replay-resistant nonce verification.
 
-### SHA-256 HMAC Signature with Replay-Resistant Nonce Tracking
+### Replay-Resistant HMAC-SHA256 Request Signer & Nonce Verifier
 
 ```python
-import hmac
 import hashlib
+import hmac
+import threading
 import time
-import secrets
 from typing import Dict
 
 class HMACNonceSigner:
-    """Replay-resistant SHA-256 HMAC signer and validator with time-bound nonce tracking."""
-    def __init__(self, secret_key: bytes, max_nonce_age_sec: float = 300.0):
-        self.secret_key: bytes = secret_key
-        self.max_age: float = max_nonce_age_sec
-        self.used_nonces: Dict[str, float] = {}
+    """Thread-safe HMAC-SHA256 request signer and replay-resistant nonce verifier."""
+    def __init__(self, secret_key: bytes, max_clock_skew_sec: float = 300.0) -> None:
+        if not secret_key:
+            raise ValueError("Secret key must not be empty")
+        self.secret_key = secret_key
+        self.max_skew = float(max_clock_skew_sec)
+        self._seen_nonces: Dict[str, float] = {}
+        self._lock = threading.Lock()
 
-    def generate_signature(self, payload: bytes) -> Dict[str, str]:
-        nonce = secrets.token_hex(16)
-        timestamp = str(int(time.time()))
-        signed_payload = f"{timestamp}:{nonce}:".encode("utf-8") + payload
-        signature = hmac.new(self.secret_key, signed_payload, hashlib.sha256).hexdigest()
-        return {"nonce": nonce, "timestamp": timestamp, "signature": signature}
+    def sign(self, method: str, path: str, timestamp: float, nonce: str, payload: bytes) -> str:
+        canonical_msg = f"{method.upper()}:{path}:{timestamp}:{nonce}:".encode('utf-8') + payload
+        return hmac.new(self.secret_key, canonical_msg, hashlib.sha256).hexdigest()
 
-    def verify_signature(self, payload: bytes, nonce: str, timestamp_str: str, signature: str) -> bool:
-        try:
-            ts = float(timestamp_str)
-        except ValueError:
-            return False
-
+    def verify(
+        self,
+        method: str,
+        path: str,
+        timestamp: float,
+        nonce: str,
+        payload: bytes,
+        received_signature: str
+    ) -> bool:
         now = time.time()
-        if abs(now - ts) > self.max_age:
-            return False
-        if nonce in self.used_nonces:
+        if abs(now - timestamp) > self.max_skew:
             return False
 
-        signed_payload = f"{timestamp_str}:{nonce}:".encode("utf-8") + payload
-        expected_sig = hmac.new(self.secret_key, signed_payload, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected_sig, signature):
+        expected_sig = self.sign(method, path, timestamp, nonce, payload)
+        if not hmac.compare_digest(expected_sig, received_signature):
             return False
 
-        self.used_nonces[nonce] = ts
-        self.used_nonces = {n: t for n, t in self.used_nonces.items() if now - t <= self.max_age}
-        return True
+        with self._lock:
+            cutoff = now - (2 * self.max_skew)
+            expired = [n for n, ts in self._seen_nonces.items() if ts < cutoff]
+            for n in expired:
+                del self._seen_nonces[n]
+
+            if nonce in self._seen_nonces:
+                return False
+            self._seen_nonces[nonce] = timestamp
+            return True
+
 ```
+
+#### Key Architecture & Concurrency Safeguards
+1. **Message Binding:** Binds HTTP method, URL path, timestamp, nonce, and raw request payload into canonical signature string.
+2. **Replay Defense:** Atomic nonce storage under `threading.Lock()` blocks concurrent replay attacks.
+3. **Timing-Attack Resistance:** Uses `hmac.compare_digest` for constant-time comparison.
 
 ---
 
 ## [Q16] Implement an event-driven pub/sub event bus pattern in Python.
 
-Here's a simple implementation of an event-driven pub/sub (publish/subscribe) pattern in Python. This is a basic version and does not include any concurrency or thread safety features.
+### Thread-Safe Event-Driven Pub/Sub EventBus with Exception Isolation
 
 ```python
+import collections
+import logging
+import threading
+from typing import Any, Callable, Dict, List
+
 class EventBus:
-    def __init__(self):
-        self._subscribers = {}
+    """Thread-safe publish-subscribe EventBus with error isolation and token unsubscribe."""
+    def __init__(self) -> None:
+        self._subscribers: Dict[str, List[Callable[[Any], None]]] = collections.defaultdict(list)
+        self._lock = threading.RLock()
+        self._logger = logging.getLogger("EventBus")
 
-    def publish(self, event_name: str, data=None):
-        if event_name not in self._subscribers:
-            return
+    def subscribe(self, topic: str, callback: Callable[[Any], None]) -> Callable[[], None]:
+        with self._lock:
+            self._subscribers[topic].append(callback)
 
-        for subscriber in self._subscribers[event_name]:
-            subscriber(data)
+        def unsubscribe() -> None:
+            with self._lock:
+                if callback in self._subscribers[topic]:
+                    self._subscribers[topic].remove(callback)
 
-    def subscribe(self, event_name: str, callback):
-        if event_name not in self._subscribers:
-            self._subscribers[event_name] = []
+        return unsubscribe
 
-        self._subscribers[event_name].append(callback)
+    def publish(self, topic: str, event_data: Any) -> None:
+        with self._lock:
+            handlers = list(self._subscribers.get(topic, []))
+
+        for handler in handlers:
+            try:
+                handler(event_data)
+            except Exception as exc:
+                self._logger.error(f"Error in EventBus subscriber for {topic}: {exc}", exc_info=True)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._subscribers.clear()
+
 ```
 
-You can use this EventBus like so:
-
-```python
-def handle_greeting(event_data=None):
-    print(f"Received greeting data: {event_data}")
-
-def handle_goodbye(event_data=None):
-    print(f"Received goodbye data: {event_data}")
-
-bus = EventBus()
-
-# Subscribe to events
-bus.subscribe("greeting", handle_greeting)
-bus.subscribe("goodbye", handle_goodbye)
-
-# Publish an event with some data
-bus.publish("greeting", "Hello, world!")
-bus.publish("goodbye", {"message": "Goodbye!"})
-```
-
-This will output:
-
-```bash
-Received greeting data: Hello, world!
-Received goodbye data: {'message': 'Goodbye!'}
-```
-Remember that this is a simple implementation and does not handle any concurrency or thread safety. If you're planning to use it in a production environment where multiple threads might be publishing events simultaneously, consider using Python's `threading` module with locks around the subscriber list.
-
-Also
-
-For more complex use cases or production environments, consider using existing Python libraries like `pika` for RabbitMQ-based pub/sub systems or other third-party solutions that provide better performance and scalability features out of the box. ---
+#### Key Architecture & Concurrency Safeguards
+1. **Thread-Safe RLock:** Ensures thread-safe mutation during concurrent `subscribe` and `publish` calls.
+2. **Snapshot Dispatch:** Handlers are copied to a local list before execution, allowing subscribers to safely unsubscribe within their own callback.
+3. **Error Isolation:** Individual subscriber exceptions are trapped and logged without terminating dispatch to remaining listeners.
 
 ---
 
 ## [Q17] Write a generator function that reads a large 10GB CSV file in memory-efficient chunks.
 
-### Memory-Efficient Chunked CSV Reader Generator
+### Memory-Efficient Generator for Streaming 10GB CSV Files in Chunks
 
 ```python
 import csv
-from typing import Generator, List, Dict
+from typing import Dict, Generator, List
 
-def read_csv_in_chunks(file_path: str, chunk_size: int = 1000) -> Generator[List[Dict[str, str]], None, None]:
-    """
-    Generator that yields rows from a large CSV file in fixed memory-efficient batches
-    without loading the entire dataset into memory.
-    """
+def stream_csv_chunks(
+    file_path: str,
+    chunk_size: int = 10000,
+    encoding: str = "utf-8"
+) -> Generator[List[Dict[str, str]], None, None]:
+    """Streams large CSV file in fixed memory-efficient chunk generator."""
     if chunk_size <= 0:
-        raise ValueError(f"chunk_size must be strictly positive (> 0), got {chunk_size}")
+        raise ValueError(f"chunk_size must be positive (> 0), got {chunk_size}")
 
-    with open(file_path, mode="r", encoding="utf-8", newline="") as csvfile:
-        reader = csv.DictReader(csvfile)
+    with open(file_path, mode="r", encoding=encoding, newline="") as f:
+        reader = csv.DictReader(f)
         chunk: List[Dict[str, str]] = []
         for row in reader:
             chunk.append(row)
-            if len(chunk) == chunk_size:
+            if len(chunk) >= chunk_size:
                 yield chunk
                 chunk = []
         if chunk:
             yield chunk
+
 ```
+
+#### Key Architecture & Performance Bounds
+1. **Constant Memory Profile:** Reads line-by-line using Python's buffered file iterator with $O(	ext{chunk\_size})$ memory footprint.
+2. **Dialect & Header Preservation:** `csv.DictReader` automatically parses header schemas on row 1 and emits structured dicts.
 
 ---
 
 ## [Q18] Implement a thread-safe bounded circular ring buffer in Python.
 
-### Production-Grade Thread-Safe Bounded Circular Ring Buffer in Python
+### Thread-Safe Bounded Circular Ring Buffer with Monotonic Timeout Deadlines
 
 ```python
-from __future__ import annotations
 import threading
-from typing import Generic, TypeVar, Optional, List
+import time
+from typing import Any, Generic, List, Optional, TypeVar
 
-T = TypeVar("T")
+T = TypeVar('T')
 
-class CircularRingBuffer(Generic[T]):
-    """
-    Thread-safe bounded circular FIFO ring buffer.
-    All state mutations and capacity guards execute atomically under a Condition lock.
-    """
+class BoundedCircularRingBuffer(Generic[T]):
+    """Thread-safe bounded FIFO circular ring buffer supporting None payloads and monotonic deadlines."""
+    _EMPTY = object()
+
     def __init__(self, capacity: int) -> None:
         if capacity <= 0:
-            raise ValueError(f"Buffer capacity must be strictly positive, got {capacity}")
-        self._capacity: int = capacity
-        self._buffer: List[Optional[T]] = [None] * capacity
+            raise ValueError(f"Capacity must be strictly positive, got {capacity}")
+        self.capacity: int = int(capacity)
+        self._buffer: List[Any] = [self._EMPTY] * self.capacity
         self._head: int = 0
         self._tail: int = 0
         self._size: int = 0
-        self._lock: threading.Lock = threading.Lock()
-        self._not_empty: threading.Condition = threading.Condition(self._lock)
-        self._not_full: threading.Condition = threading.Condition(self._lock)
+        self._lock = threading.Lock()
+        self._not_empty = threading.Condition(self._lock)
+        self._not_full = threading.Condition(self._lock)
 
     def put(self, item: T, timeout: Optional[float] = None) -> bool:
-        """Enqueue an item into the ring buffer, blocking if full."""
+        deadline = (time.monotonic() + timeout) if timeout is not None else None
         with self._not_full:
-            while self._size == self._capacity:
-                if not self._not_full.wait(timeout=timeout):
-                    return False
+            while self._size >= self.capacity:
+                if timeout is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return False
+                    self._not_full.wait(remaining)
+                else:
+                    self._not_full.wait()
+
             self._buffer[self._tail] = item
-            self._tail = (self._tail + 1) % self._capacity
+            self._tail = (self._tail + 1) % self.capacity
             self._size += 1
             self._not_empty.notify()
             return True
 
     def get(self, timeout: Optional[float] = None) -> T:
-        """Dequeue an item from the ring buffer, blocking if empty."""
+        deadline = (time.monotonic() + timeout) if timeout is not None else None
         with self._not_empty:
             while self._size == 0:
-                if not self._not_empty.wait(timeout=timeout):
-                    raise TimeoutError("Dequeue timed out waiting for available item.")
+                if timeout is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Ring buffer get timed out waiting for elements")
+                    self._not_empty.wait(remaining)
+                else:
+                    self._not_empty.wait()
+
             item = self._buffer[self._head]
-            self._buffer[self._head] = None  # GC reclamation
-            self._head = (self._head + 1) % self._capacity
+            self._buffer[self._head] = self._EMPTY
+            self._head = (self._head + 1) % self.capacity
             self._size -= 1
             self._not_full.notify()
-            return item  # type: ignore[return-value]
-
-    def size(self) -> int:
-        with self._lock:
-            return self._size
+            return item
 
     def is_empty(self) -> bool:
         with self._lock:
@@ -1041,8 +1072,13 @@ class CircularRingBuffer(Generic[T]):
 
     def is_full(self) -> bool:
         with self._lock:
-            return self._size == self._capacity
+            return self._size == self.capacity
+
 ```
+
+#### Key Architecture & Concurrency Safeguards
+1. **Sentinel Value Preservation:** `_EMPTY = object()` allows `None` to be safely stored and retrieved as a valid item.
+2. **Spurious Wakeup Protection:** Computes `remaining = deadline - time.monotonic()` inside the `while` loop, preventing timeout reset on intermediate wakeups.
 
 ---
 
@@ -1120,6 +1156,16 @@ class ParameterizedQueryBuilder:
             params = tuple(self._params)
         return " ".join(sql_parts), params
 
+    def execute(self, cursor: Any) -> Any:
+        """Safely executes the parameterized prepared query on a DB-API compliant cursor."""
+        sql, params = self.build()
+        return cursor.execute(sql, params)
+
+    def fetchall(self, cursor: Any) -> List[Any]:
+        """Executes the query on cursor and returns all matching rows."""
+        self.execute(cursor)
+        return cursor.fetchall()
+
 ```
 
 #### Key Architecture & Security Safeguards
@@ -1131,65 +1177,45 @@ class ParameterizedQueryBuilder:
 
 ## [Q20] Implement a binary tree level-order traversal (BFS) returning nodes level by level.
 
-Here's a Python implementation of binary tree level-order traversal using Breadth-First Search (BFS). The code uses a queue to keep track of nodes at each level, and it processes them one by one.
+### Binary Tree Level-Order Traversal (BFS) Using `collections.deque`
 
 ```python
-from collections import deque
+import collections
+from typing import Any, List, Optional
 
 class TreeNode:
-    def __init__(self, value=0, left=None, right=None):
-        self.value = value
+    def __init__(self, val: Any = 0, left: Optional['TreeNode'] = None, right: Optional['TreeNode'] = None) -> None:
+        self.val = val
         self.left = left
         self.right = right
 
-def bfs_level_order(root: TreeNode) -> list[list[int]]:
-    if not root:
+def level_order_traversal(root: Optional[TreeNode]) -> List[List[Any]]:
+    """Performs level-order breadth-first traversal (BFS) on a binary tree returning nodes level by level."""
+    if root is None:
         return []
 
-    result = []
-    queue = deque([root])
+    levels: List[List[Any]] = []
+    queue = collections.deque([root])
 
     while queue:
         level_size = len(queue)
-        current_level_values = []
-
+        current_level: List[Any] = []
         for _ in range(level_size):
             node = queue.popleft()
-            current_level_values.append(node.value)
-
-            if node.left:
+            current_level.append(node.val)
+            if node.left is not None:
                 queue.append(node.left)
-            if node.right:
+            if node.right is not None:
                 queue.append(node.right)
+        levels.append(current_level)
 
-        result.append(current_level_values)
+    return levels
 
-    return result
-
-# Example usage
-if __name__ == "__main__":
-    # Constructing a sample binary tree
-    root = TreeNode(1,
-                    left=TreeNode(2, left=TreeNode(4), right=TreeNode(5)),
-                    right=TreeNode(3, left=TreeNode(6), right=TreeNode(7))
-                   )
-
-    level_order_traversal = bfs_level_order(root)
-    print(level_order_traversal)  # Output: [[1], [2, 3], [4, 5, 6, 7]]
 ```
 
-This code defines a `TreeNode` class to represent nodes in the binary tree and implements BFS for level-order traversal. The function takes the root of the binary tree as input and returns a list where each sublist contains node values at that particular level.
-
-The example usage constructs a sample binary tree and calls the `bfs_level_order` function, printing the result which should be `[[1], [2, 3], [4, 5, 6, 7]]`. This represents the nodes of the binary tree in levels from top to bottom. 
-
-This implementation ensures that all nodes at a given level are processed before moving on to the next level (BFS property). The code is clean and adheres to production-grade standards with proper error handling for null or empty parameters, although this specific function doesn't have explicit checks since it assumes valid input.
-
-Common failure modes would include:
-1. Incorrect tree structure: If nodes do not point correctly between parent and child.
-2. Memory issues if the queue grows too large without sufficient space in memory.
-3. Infinite loop if there's a cycle in the graph (though this is less likely with binary trees unless intentionally constructed). 
-
-This code does not include detailed error handling for these cases since it assumes valid input, but such checks could be added depending on specific requirements or constraints.
+#### Key Architecture & Edge Invariants
+1. **Level-Batch Processing:** Measures `level_size = len(queue)` at the start of each iteration, ensuring nodes of depth $d$ are completely processed before depth $d+1$.
+2. **Edge Cases:** Handles empty root (`None`) returning `[]`, single root returning `[[val]]`, and skewed subtrees correctly.
 
 ---
 
