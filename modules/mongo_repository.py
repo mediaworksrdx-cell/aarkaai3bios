@@ -67,6 +67,14 @@ class UserRepo:
             coll.update_one({"id": user_id}, {"$set": doc}, upsert=True)
         return doc
 
+    @classmethod
+    def update_password_hash(cls, user_id: str, password_hash: str) -> bool:
+        coll = cls.get_collection()
+        if coll is None:
+            return False
+        res = coll.update_one({"id": user_id}, {"$set": {"password_hash": password_hash}})
+        return res.modified_count > 0
+
 
 # ─── Conversation Repository ──────────────────────────────────────────────────
 class ConversationRepo:

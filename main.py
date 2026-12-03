@@ -272,8 +272,10 @@ async def lifespan(app: FastAPI):
         ok_count, total, startup_secs,
     )
 
-    # Fail fast in production if critical modules are down
+    # Fail fast in production if critical modules are down or API key missing
     if IS_PRODUCTION:
+        from middleware import validate_api_key_config
+        validate_api_key_config()
         critical = ["database", "embeddings", "aarkaa_engine"]
         for mod in critical:
             status = _module_status.get(mod, "missing")
@@ -302,7 +304,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="AARKAAI",
     description=(
-        "AARKAA-3B powered multilingual AI backend with semantic routing, "
+        "AARKAA-7B primary multilingual AI backend (with 3B fallback) featuring semantic routing, "
         "finance data, RAG knowledge, web search, memory, and auto-learning."
     ),
     version=APP_VERSION,
@@ -312,25 +314,15 @@ app = FastAPI(
     redoc_url=None if IS_PRODUCTION else "/redoc",
 )
 
-# ─── Middleware Stack (order matters: outermost first) ────────────────────────
+# ─── Middleware Stack (Starlette executes LIFO: last-added runs outermost) ────
+from middleware import (
+    RequestTrackingMiddleware,
+    RateLimitMiddleware,
+    APIKeyMiddleware,
+    ResponseCacheMiddleware,
+)
 
-# 1. Request tracking (outermost — catches everything)
-from middleware import RequestTrackingMiddleware
-app.add_middleware(RequestTrackingMiddleware)
-
-# 2. Rate limiting
-from middleware import RateLimitMiddleware
-app.add_middleware(RateLimitMiddleware)
-
-# 3. API key authentication
-from middleware import APIKeyMiddleware
-app.add_middleware(APIKeyMiddleware)
-
-# 4. Response caching (POST /prompt → Redis, TTL=1h)
-from middleware import ResponseCacheMiddleware
-app.add_middleware(ResponseCacheMiddleware)
-
-# 5. CORS
+# 5. CORS (innermost before route handlers)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -338,6 +330,18 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allow_headers=["*"],
 )
+
+# 4. Response caching (POST /prompt → Redis)
+app.add_middleware(ResponseCacheMiddleware)
+
+# 3. API key / JWT authentication gate
+app.add_middleware(APIKeyMiddleware)
+
+# 2. Rate limiting
+app.add_middleware(RateLimitMiddleware)
+
+# 1. Request tracking (added last -> truly outermost)
+app.add_middleware(RequestTrackingMiddleware)
 
 
 # ─── Error Handler ────────────────────────────────────────────────────────────
@@ -349,7 +353,8 @@ async def error_handler(request: Request, call_next):
         return await call_next(request)
     except Exception as exc:
         logger.error("Unhandled error: %s", exc, exc_info=True)
-        _metrics["requests_failed"] += 1
+        with _metrics_lock:
+            _metrics["requests_failed"] += 1
         return JSONResponse(
             status_code=500,
             content={"detail": "Internal server error. Please try again or contact support."},
@@ -372,15 +377,19 @@ def register_user(req: UserCreate):
     import uuid
     import config
     from modules.auth import get_password_hash, create_access_token, create_refresh_token
-    
+
+    clean_email = req.email.lower().strip()
+    if len(req.password) < 8:
+        raise HTTPException(status_code=422, detail="Password must be at least 8 characters long.")
+
     if config.MONGODB_URI:
         from modules.mongo_repository import UserRepo
-        existing_doc = UserRepo.get_by_email(req.email)
+        existing_doc = UserRepo.get_by_email(clean_email)
         if existing_doc:
             raise HTTPException(status_code=400, detail="Email already registered")
         user_id = str(uuid.uuid4())
         pwd_hash = get_password_hash(req.password)
-        UserRepo.create_user(user_id=user_id, email=req.email, password_hash=pwd_hash, name=req.name)
+        UserRepo.create_user(user_id=user_id, email=clean_email, password_hash=pwd_hash, name=req.name)
         access_token = create_access_token(data={"sub": user_id})
         refresh_token = create_refresh_token(data={"sub": user_id})
         return {
@@ -394,22 +403,19 @@ def register_user(req: UserCreate):
     from database import SessionLocal, UserAccount
     db = SessionLocal()
     try:
-        # Check if email exists
-        if db.query(UserAccount).filter(UserAccount.email == req.email).first():
+        if db.query(UserAccount).filter(UserAccount.email == clean_email).first():
             raise HTTPException(status_code=400, detail="Email already registered")
-            
-        # Create user
+
         user_id = str(uuid.uuid4())
         new_user = UserAccount(
             id=user_id,
-            email=req.email,
+            email=clean_email,
             password_hash=get_password_hash(req.password),
             name=req.name
         )
         db.add(new_user)
         db.commit()
-        
-        # Create dual tokens
+
         access_token = create_access_token(data={"sub": user_id})
         refresh_token = create_refresh_token(data={"sub": user_id})
         return {
@@ -425,22 +431,38 @@ def register_user(req: UserCreate):
 
 @app.post("/auth/login", response_model=TokenResponse, tags=["auth"])
 def login_user(req: UserCreate):
-    """Login and get access + refresh JWT tokens."""
+    """Login and get access + refresh JWT tokens with brute-force lockout protection."""
     import config
-    from modules.auth import verify_password, create_access_token, create_refresh_token
+    from modules.auth import (
+        verify_password,
+        create_access_token,
+        create_refresh_token,
+        get_password_hash,
+        _check_account_locked,
+        _record_login_failure,
+        _clear_login_failures,
+    )
+
+    clean_email = req.email.lower().strip()
+    if _check_account_locked(clean_email):
+        raise HTTPException(
+            status_code=429,
+            detail="Account temporarily locked due to too many failed attempts. Try again in 15 minutes.",
+        )
 
     if config.MONGODB_URI:
         from modules.mongo_repository import UserRepo
-        user_doc = UserRepo.get_by_email(req.email)
+        user_doc = UserRepo.get_by_email(clean_email)
         if not user_doc:
+            _record_login_failure(clean_email)
             raise HTTPException(status_code=401, detail="Incorrect email or password")
         is_valid, needs_rehash = verify_password(req.password, user_doc.get("password_hash", ""))
         if not is_valid:
+            _record_login_failure(clean_email)
             raise HTTPException(status_code=401, detail="Incorrect email or password")
-        # SEC-H2 FIX: Auto-rehash legacy SHA-256 passwords to bcrypt on successful login
         if needs_rehash:
-            from modules.auth import get_password_hash
             UserRepo.update_password_hash(user_doc["id"], get_password_hash(req.password))
+        _clear_login_failures(clean_email)
         user_id = user_doc["id"]
         name = user_doc.get("name", "")
         access_token = create_access_token(data={"sub": user_id})
@@ -456,18 +478,21 @@ def login_user(req: UserCreate):
     from database import SessionLocal, UserAccount
     db = SessionLocal()
     try:
-        user = db.query(UserAccount).filter(UserAccount.email == req.email).first()
+        user = db.query(UserAccount).filter(UserAccount.email == clean_email).first()
         if not user:
+            _record_login_failure(clean_email)
             raise HTTPException(status_code=401, detail="Incorrect email or password")
         is_valid, needs_rehash = verify_password(req.password, user.password_hash)
         if not is_valid:
+            _record_login_failure(clean_email)
             raise HTTPException(status_code=401, detail="Incorrect email or password")
-        # SEC-H2 FIX: Auto-rehash legacy SHA-256 passwords to bcrypt on successful login
+        if not user.is_active:
+            raise HTTPException(status_code=403, detail="Account is disabled")
         if needs_rehash:
-            from modules.auth import get_password_hash
             user.password_hash = get_password_hash(req.password)
             db.commit()
-            
+
+        _clear_login_failures(clean_email)
         access_token = create_access_token(data={"sub": user.id})
         refresh_token = create_refresh_token(data={"sub": user.id})
         return {
@@ -482,20 +507,21 @@ def login_user(req: UserCreate):
 
 @app.post("/auth/visitor-token", response_model=TokenResponse, tags=["auth"])
 def issue_visitor_token():
-    """Issue a temporary anonymous visitor JWT without requiring credentials.
-    This eliminates the need to embed any password in the frontend bundle."""
+    """Issue a scoped, short-lived anonymous visitor JWT for chat continuity only."""
     import uuid
     import config
-    from modules.auth import get_password_hash, create_access_token, verify_password
+    from datetime import timedelta
+    from modules.auth import get_password_hash, create_access_token
     import os
 
     visitor_email = os.getenv("VISITOR_EMAIL", "visitor@aarkaai.com")
     visitor_password = os.getenv("VISITOR_PASSWORD", "")
     if not visitor_password:
-        # Generate deterministic dev-only password from SECRET_KEY (never hardcoded)
         import hashlib
         from config import SECRET_KEY
         visitor_password = hashlib.sha256(f"visitor-{SECRET_KEY}".encode()).hexdigest()[:24]
+
+    visitor_ttl = timedelta(minutes=60)
 
     if config.MONGODB_URI:
         from modules.mongo_repository import UserRepo
@@ -506,7 +532,7 @@ def issue_visitor_token():
             user_id = str(uuid.uuid4())
             pwd_hash = get_password_hash(visitor_password)
             UserRepo.create_user(user_id=user_id, email=visitor_email, password_hash=pwd_hash, name="Web Visitor")
-        access_token = create_access_token(data={"sub": user_id})
+        access_token = create_access_token(data={"sub": user_id, "role": "visitor"}, expires_delta=visitor_ttl)
         return {"access_token": access_token, "token_type": "bearer", "user_id": user_id, "name": "Web Visitor"}
 
     from database import SessionLocal, UserAccount
@@ -525,7 +551,7 @@ def issue_visitor_token():
             db.commit()
         else:
             user_id = user.id
-        access_token = create_access_token(data={"sub": user_id})
+        access_token = create_access_token(data={"sub": user_id, "role": "visitor"}, expires_delta=visitor_ttl)
         return {"access_token": access_token, "token_type": "bearer", "user_id": user_id, "name": "Web Visitor"}
     finally:
         db.close()
@@ -561,6 +587,77 @@ def logout_endpoint(req: LogoutRequest):
     return {"detail": f"Revoked {len(revoked)} token(s)", "revoked_types": revoked}
 
 
+# ─── OAuth Host Allowlist & Shared Helpers ──────────────────────────────────
+
+_ALLOWED_OAUTH_HOSTS = {
+    "synthetixanalytics.com",
+    "www.synthetixanalytics.com",
+    "aarka-ai.com",
+    "www.aarka-ai.com",
+    "localhost",
+    "127.0.0.1",
+}
+
+
+def _resolve_oauth_host(request: Request) -> str:
+    """Resolve and strictly validate request host against an exact allowlist."""
+    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    clean_host = forwarded_host.split(":")[0].lower().strip()
+    if clean_host in _ALLOWED_OAUTH_HOSTS or clean_host.startswith(("192.168.", "10.")):
+        return forwarded_host
+    return ""
+
+
+def _build_oauth_frontend_redirect(request: Request, safe_name: str, default_base: str) -> str:
+    """Construct validated post-OAuth redirect URL without exposing tokens in URL."""
+    forwarded_host = _resolve_oauth_host(request)
+    clean_host = forwarded_host.split(":")[0].lower() if forwarded_host else ""
+    scheme = request.headers.get("x-forwarded-proto", "https")
+    if scheme not in ("http", "https"):
+        scheme = "https"
+
+    if clean_host in ("synthetixanalytics.com", "www.synthetixanalytics.com"):
+        return f"{scheme}://{forwarded_host}/aarkaai?auth=success&name={safe_name}"
+    if clean_host in ("aarka-ai.com", "www.aarka-ai.com"):
+        return f"{scheme}://{forwarded_host}/?auth=success&name={safe_name}"
+    return f"{default_base}/?auth=success&name={safe_name}"
+
+
+def _upsert_oauth_user(email: str, name: str, provider_tag: str) -> tuple[str, str]:
+    """Upsert an OAuth-authenticated user consistently across MongoDB and SQLite."""
+    import uuid
+    import config
+    from database import SessionLocal, UserAccount
+
+    clean_email = email.lower().strip()
+    if config.MONGODB_URI:
+        from modules.mongo_repository import UserRepo
+        mongo_user = UserRepo.get_by_email(clean_email)
+        if not mongo_user:
+            user_id = str(uuid.uuid4())
+            UserRepo.create_user(user_id=user_id, email=clean_email, password_hash=provider_tag, name=name)
+            return user_id, name
+        return mongo_user["id"], mongo_user.get("name", name)
+
+    db = SessionLocal()
+    try:
+        user = db.query(UserAccount).filter(UserAccount.email == clean_email).first()
+        if not user:
+            user_id = str(uuid.uuid4())
+            user = UserAccount(
+                id=user_id,
+                email=clean_email,
+                password_hash=provider_tag,
+                name=name,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        return user.id, user.name or name
+    finally:
+        db.close()
+
+
 # ─── GitHub OAuth ────────────────────────────────────────────────────────────
 
 def _get_github_redirect_uri(request: Request) -> str:
@@ -569,15 +666,17 @@ def _get_github_redirect_uri(request: Request) -> str:
     if os.getenv("GITHUB_REDIRECT_URI"):
         return os.environ["GITHUB_REDIRECT_URI"]
 
-    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-    clean_host = forwarded_host.split(":")[0].lower()
+    forwarded_host = _resolve_oauth_host(request)
+    clean_host = forwarded_host.split(":")[0].lower() if forwarded_host else ""
 
-    if "synthetixanalytics.com" in clean_host:
+    if clean_host in ("synthetixanalytics.com", "www.synthetixanalytics.com"):
         return "https://synthetixanalytics.com/aarkaai/oauthcallback"
-    elif clean_host in {"localhost", "127.0.0.1"} or clean_host.startswith("192.168.") or clean_host.startswith("10.") or clean_host.startswith("136.85."):
+    elif clean_host in {"localhost", "127.0.0.1"} or clean_host.startswith(("192.168.", "10.")):
         scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+        if scheme not in ("http", "https"):
+            scheme = "https"
         return f"{scheme}://{forwarded_host}/auth/github/callback"
-    elif "aarka-ai.com" in clean_host:
+    elif clean_host in ("aarka-ai.com", "www.aarka-ai.com"):
         return "https://aarka-ai.com/auth/github/callback"
     else:
         return "https://synthetixanalytics.com/aarkaai/oauthcallback"
@@ -654,117 +753,44 @@ async def github_callback(code: str, state: str, request: Request):
         name = user_profile.get("name") or user_profile.get("login") or "GitHub User"
         email = user_profile.get("email")
 
-        # If primary email is private in GitHub profile, fetch user emails list
-        if not email:
-            try:
-                emails_resp = await client.get(
-                    "https://api.github.com/user/emails",
-                    headers={"Authorization": f"Bearer {access_token}"}
-                )
-                if emails_resp.status_code == 200:
-                    emails_data = emails_resp.json()
-                    primary_email = next((e["email"] for e in emails_data if e.get("primary")), None)
-                    email = primary_email or (emails_data[0]["email"] if emails_data else None)
-            except Exception as exc:
-                logger.warning("Could not fetch private GitHub emails: %s", exc)
-
-        if not email:
-            email = f"{user_profile.get('login', github_id)}@github.com"
-
-        import config
-        if config.MONGODB_URI:
-            from modules.mongo_repository import UserRepo
-            mongo_user = UserRepo.get_by_email(email)
-            if not mongo_user:
-                user_id = str(uuid.uuid4())
-                UserRepo.create_user(user_id=user_id, email=email, password_hash="GITHUB_OAUTH_USER", name=name)
-            else:
-                user_id = mongo_user["id"]
-
-            jwt_token = create_access_token(data={"sub": user_id})
-            cookie_max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
-
-            # SEC-C3 FIX: Do NOT pass JWT token, email, or name in URL query parameters.
-            # Tokens in URLs leak via browser history, Referer headers, server logs, and CDN logs.
-            # The token is delivered exclusively via HTTP-only secure cookie below.
-            from urllib.parse import quote
-            safe_name = quote(name, safe="")
-            host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "synthetixanalytics.com"
-            scheme = request.headers.get("x-forwarded-proto", "https")
-            if "synthetixanalytics.com" in host:
-                target_url = f"{scheme}://{host}/aarkaai?auth=success&name={safe_name}"
-            elif "aarka-ai.com" in host:
-                target_url = f"{scheme}://{host}/?auth=success&name={safe_name}"
-            else:
-                target_url = f"{OAUTH_REDIRECT_BASE_URL}/?auth=success&name={safe_name}"
-
-            user_agent = request.headers.get("user-agent", "").lower()
-            if "android" in user_agent or "okhttp" in user_agent or "mobile" in user_agent:
-                # Mobile deep link: token still in URL for app scheme (not exposed to web)
-                response = fastapi.responses.RedirectResponse(
-                    url=f"aarkaai://auth-callback?auth=success&user_id={user_id}&name={safe_name}&token={jwt_token}"
-                )
-            else:
-                response = fastapi.responses.RedirectResponse(
-                    url=target_url
-                )
-            response.set_cookie(
-                key="aarkaai_token", value=jwt_token,
-                max_age=cookie_max_age, httponly=True,
-                secure=True, samesite="lax", path="/",
-            )
-            return response
-
-        db = SessionLocal()
+        # Fetch verified emails from GitHub to prevent unverified-email account takeover
+        verified_email = None
         try:
-            user = db.query(UserAccount).filter(UserAccount.email == email).first()
-            if not user:
-                user_id = str(uuid.uuid4())
-                user = UserAccount(
-                    id=user_id,
-                    email=email,
-                    password_hash="GITHUB_OAUTH_USER",
-                    name=name
-                )
-                db.add(user)
-                db.commit()
-                db.refresh(user)
-            else:
-                user_id = user.id
-
-            jwt_token = create_access_token(data={"sub": user_id})
-            cookie_max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
-
-            # SEC-C3 FIX: Do NOT pass JWT token, email, or name in URL query parameters.
-            from urllib.parse import quote
-            safe_name = quote(name, safe="")
-            host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "synthetixanalytics.com"
-            scheme = request.headers.get("x-forwarded-proto", "https")
-            if "synthetixanalytics.com" in host:
-                target_url = f"{scheme}://{host}/aarkaai?auth=success&name={safe_name}"
-            elif "aarka-ai.com" in host:
-                target_url = f"{scheme}://{host}/?auth=success&name={safe_name}"
-            else:
-                target_url = f"{OAUTH_REDIRECT_BASE_URL}/?auth=success&name={safe_name}"
-
-            user_agent = request.headers.get("user-agent", "").lower()
-            if "android" in user_agent or "okhttp" in user_agent or "mobile" in user_agent:
-                # Mobile deep link: token still in URL for app scheme (not exposed to web)
-                response = fastapi.responses.RedirectResponse(
-                    url=f"aarkaai://auth-callback?auth=success&user_id={user_id}&name={safe_name}&token={jwt_token}"
-                )
-            else:
-                response = fastapi.responses.RedirectResponse(
-                    url=target_url
-                )
-            response.set_cookie(
-                key="aarkaai_token", value=jwt_token,
-                max_age=cookie_max_age, httponly=True,
-                secure=True, samesite="lax", path="/",
+            emails_resp = await client.get(
+                "https://api.github.com/user/emails",
+                headers={"Authorization": f"Bearer {access_token}"}
             )
-            return response
-        finally:
-            db.close()
+            if emails_resp.status_code == 200:
+                emails_data = emails_resp.json()
+                verified_email = next(
+                    (e["email"] for e in emails_data if e.get("primary") and e.get("verified")),
+                    None,
+                ) or next((e["email"] for e in emails_data if e.get("verified")), None)
+        except Exception as exc:
+            logger.warning("Could not fetch GitHub emails: %s", exc)
+
+        email = verified_email
+        if not email:
+            raise HTTPException(
+                status_code=403,
+                detail="GitHub account does not have a verified email address.",
+            )
+
+        user_id, resolved_name = _upsert_oauth_user(email, name, "GITHUB_OAUTH_USER")
+        jwt_token = create_access_token(data={"sub": user_id})
+        cookie_max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
+
+        from urllib.parse import quote
+        safe_name = quote(resolved_name, safe="")
+        target_url = _build_oauth_frontend_redirect(request, safe_name, OAUTH_REDIRECT_BASE_URL)
+        is_https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        response = fastapi.responses.RedirectResponse(url=target_url)
+        response.set_cookie(
+            key="aarkaai_token", value=jwt_token,
+            max_age=cookie_max_age, httponly=True,
+            secure=(IS_PRODUCTION or is_https), samesite="lax", path="/",
+        )
+        return response
 
 
 # ─── Google OAuth ────────────────────────────────────────────────────────────
@@ -775,15 +801,17 @@ def _get_google_redirect_uri(request: Request) -> str:
     if os.getenv("GOOGLE_REDIRECT_URI"):
         return os.environ["GOOGLE_REDIRECT_URI"]
 
-    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-    clean_host = forwarded_host.split(":")[0].lower()
+    forwarded_host = _resolve_oauth_host(request)
+    clean_host = forwarded_host.split(":")[0].lower() if forwarded_host else ""
 
-    if "synthetixanalytics.com" in clean_host:
+    if clean_host in ("synthetixanalytics.com", "www.synthetixanalytics.com"):
         return "https://synthetixanalytics.com/aarkaai/oauthcallback"
-    elif clean_host in {"localhost", "127.0.0.1"} or clean_host.startswith("192.168.") or clean_host.startswith("10.") or clean_host.startswith("136.85."):
+    elif clean_host in {"localhost", "127.0.0.1"} or clean_host.startswith(("192.168.", "10.")):
         scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+        if scheme not in ("http", "https"):
+            scheme = "https"
         return f"{scheme}://{forwarded_host}/auth/google/callback"
-    elif "aarka-ai.com" in clean_host:
+    elif clean_host in ("aarka-ai.com", "www.aarka-ai.com"):
         return "https://aarka-ai.com/auth/google/callback"
     else:
         return "https://synthetixanalytics.com/aarkaai/oauthcallback"
@@ -899,60 +927,28 @@ async def google_callback(code: str, state: str, request: Request):
         profile = user_info_resp.json()
 
         email = profile.get("email")
+        email_verified = profile.get("verified_email", profile.get("email_verified", False))
         name = profile.get("name") or profile.get("given_name") or "Google User"
 
-        if not email:
-            raise HTTPException(status_code=400, detail="Could not retrieve email from Google profile.")
+        if not email or not email_verified:
+            raise HTTPException(status_code=403, detail="Verified Google email required.")
 
-        # 3. Authenticate or create user in DB
-        db = SessionLocal()
-        try:
-            user = db.query(UserAccount).filter(UserAccount.email == email).first()
-            if not user:
-                user_id = str(uuid.uuid4())
-                user = UserAccount(
-                    id=user_id,
-                    email=email,
-                    password_hash="GOOGLE_OAUTH_USER",
-                    name=name
-                )
-                db.add(user)
-                db.commit()
-                db.refresh(user)
+        # 3. Authenticate or create user in DB (MongoDB or SQLite)
+        user_id, resolved_name = _upsert_oauth_user(email, name, "GOOGLE_OAUTH_USER")
+        jwt_token = create_access_token(data={"sub": user_id})
+        cookie_max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
-            jwt_token = create_access_token(data={"sub": user.id})
-            cookie_max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
-
-            # SEC-C3 FIX: Do NOT pass JWT token, email, or name in URL query parameters.
-            from urllib.parse import quote
-            safe_name = quote(name, safe="")
-            host = request.headers.get("host", "synthetixanalytics.com")
-            scheme = request.headers.get("x-forwarded-proto", "https")
-            if "synthetixanalytics.com" in host:
-                target_url = f"{scheme}://{host}/aarkaai?auth=success&name={safe_name}"
-            elif "aarka-ai.com" in host:
-                target_url = f"{scheme}://{host}/?auth=success&name={safe_name}"
-            else:
-                target_url = f"{OAUTH_REDIRECT_BASE_URL}/?auth=success&name={safe_name}"
-
-            user_agent = request.headers.get("user-agent", "").lower()
-            if "android" in user_agent or "okhttp" in user_agent or "mobile" in user_agent:
-                # Mobile deep link: token still in URL for app scheme (not exposed to web)
-                response = fastapi.responses.RedirectResponse(
-                    url=f"aarkaai://auth-callback?auth=success&user_id={user.id}&name={safe_name}&token={jwt_token}"
-                )
-            else:
-                response = fastapi.responses.RedirectResponse(
-                    url=target_url
-                )
-            response.set_cookie(
-                key="aarkaai_token", value=jwt_token,
-                max_age=cookie_max_age, httponly=True,
-                secure=True, samesite="lax", path="/",
-            )
-            return response
-        finally:
-            db.close()
+        from urllib.parse import quote
+        safe_name = quote(resolved_name, safe="")
+        target_url = _build_oauth_frontend_redirect(request, safe_name, OAUTH_REDIRECT_BASE_URL)
+        is_https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        response = fastapi.responses.RedirectResponse(url=target_url)
+        response.set_cookie(
+            key="aarkaai_token", value=jwt_token,
+            max_age=cookie_max_age, httponly=True,
+            secure=(IS_PRODUCTION or is_https), samesite="lax", path="/",
+        )
+        return response
 
 
 @app.post("/auth/google/verify", tags=["auth"])
@@ -960,8 +956,6 @@ async def google_callback(code: str, state: str, request: Request):
 async def google_token_verify(payload: GoogleAuthRequest):
     """Directly verify a Google ID token or Access Token from frontend / mobile SDK."""
     import httpx
-    import uuid
-    from database import SessionLocal, UserAccount
     from modules.auth import create_access_token
 
     if not payload.id_token and not payload.access_token:
@@ -973,11 +967,11 @@ async def google_token_verify(payload: GoogleAuthRequest):
     async with httpx.AsyncClient(timeout=10.0) as client:
         if payload.id_token:
             token_info_resp = await client.get(
-                f"https://oauth2.googleapis.com/tokeninfo?id_token={payload.id_token}"
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": payload.id_token},
             )
             if token_info_resp.status_code == 200:
                 data = token_info_resp.json()
-                # SEC: Validate audience claim — token must be issued for THIS app
                 from config import GOOGLE_CLIENT_ID
                 token_aud = data.get("aud", "")
                 if GOOGLE_CLIENT_ID and token_aud != GOOGLE_CLIENT_ID:
@@ -985,9 +979,10 @@ async def google_token_verify(payload: GoogleAuthRequest):
                         status_code=401,
                         detail="Invalid Google token: audience mismatch. Token was not issued for this application.",
                     )
+                if str(data.get("email_verified", "")).lower() not in ("true", "1"):
+                    raise HTTPException(status_code=401, detail="Google token email is not verified.")
                 email = data.get("email")
                 name = data.get("name") or data.get("given_name") or name
-
 
         if not email and payload.access_token:
             user_info_resp = await client.get(
@@ -996,36 +991,22 @@ async def google_token_verify(payload: GoogleAuthRequest):
             )
             if user_info_resp.status_code == 200:
                 data = user_info_resp.json()
+                if not data.get("verified_email", False):
+                    raise HTTPException(status_code=401, detail="Google account email is not verified.")
                 email = data.get("email")
                 name = data.get("name") or data.get("given_name") or name
 
     if not email:
         raise HTTPException(status_code=401, detail="Invalid Google token or unable to verify identity.")
 
-    db = SessionLocal()
-    try:
-        user = db.query(UserAccount).filter(UserAccount.email == email).first()
-        if not user:
-            user_id = str(uuid.uuid4())
-            user = UserAccount(
-                id=user_id,
-                email=email,
-                password_hash="GOOGLE_OAUTH_USER",
-                name=name
-            )
-            db.add(user)
-            db.commit()
-            db.refresh(user)
-
-        jwt_token = create_access_token(data={"sub": user.id})
-        return {
-            "access_token": jwt_token,
-            "token_type": "bearer",
-            "user_id": user.id,
-            "name": user.name
-        }
-    finally:
-        db.close()
+    user_id, resolved_name = _upsert_oauth_user(email, name, "GOOGLE_OAUTH_USER")
+    jwt_token = create_access_token(data={"sub": user_id})
+    return {
+        "access_token": jwt_token,
+        "token_type": "bearer",
+        "user_id": user_id,
+        "name": resolved_name,
+    }
 
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
@@ -1083,14 +1064,15 @@ def download_file(
         )
 
     safe_dir = Path(SAFE_WORK_DIR).resolve()
-    # Check user-namespaced directory first, then root workspace
-    user_file_path = (safe_dir / current_user.id / clean_filename).resolve()
+    # Check user-namespaced directory first, then shared generated-artifact root only
+    user_file_path = (safe_dir / str(current_user.id) / clean_filename).resolve()
     shared_file_path = (safe_dir / clean_filename).resolve()
+    _SHARED_ARTIFACT_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".xlsx", ".pptx", ".html"}
 
     file_path = None
     if user_file_path.is_file():
         file_path = user_file_path
-    elif shared_file_path.is_file():
+    elif shared_file_path.is_file() and shared_file_path.suffix.lower() in _SHARED_ARTIFACT_EXTS:
         file_path = shared_file_path
 
     if not file_path or not file_path.is_file():
@@ -1275,6 +1257,7 @@ async def prompt(
             user_id=current_user.id,
             session_id=req.session_id,
             mode=mode,
+            model_override=req.model_override,
         )
         with _metrics_lock:
             _metrics["total_processing_time"] += result.processing_time
@@ -1397,7 +1380,8 @@ def admin_add_knowledge(
         rag.store_knowledge(topic=req.title, content=req.content, source=req.source)
         return {"status": "success", "message": "Knowledge added"}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("admin_add_knowledge failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to store knowledge entry.")
 
 
 @app.post("/admin/user-memory", tags=["admin"])
@@ -1417,7 +1401,8 @@ def admin_set_user_memory(
         )
         return {"status": "success", "message": "User memory updated"}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("admin_set_user_memory failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to update user memory.")
 
 
 @app.post("/rlhf", tags=["core"])
@@ -1481,7 +1466,7 @@ def submit_rlhf_feedback(
         return {"status": "success", "message": "Feedback recorded"}
     except Exception as exc:
         logger.error("RLHF error: %s", exc, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail="Failed to record feedback.")
 
 
 @app.get("/skills", tags=["skills"])
@@ -1533,8 +1518,10 @@ def api_update_skill(name: str, req: SkillModel, current_user=fastapi.Depends(mo
 
 
 @app.post("/skills/{name}/test", tags=["skills"])
-def api_test_skill(name: str, req: TestRequestModel, current_user=fastapi.Depends(modules.auth.get_current_user)):
+async def api_test_skill(name: str, req: TestRequestModel, current_user=fastapi.Depends(modules.auth.get_current_user)):
     """Run a test prompt using a specific skill."""
+    import asyncio
+    import threading
     from modules.tools.skill_tools import get_registry
     registry = get_registry()
     if not registry:
@@ -1550,13 +1537,29 @@ def api_test_skill(name: str, req: TestRequestModel, current_user=fastapi.Depend
     context = f"You are testing the custom user skill '{name}'. Below are the guidelines/code templates from the skill:\n\n{skill_content}"
     
     async def event_generator():
-        try:
-            # stream_task yields status/final data chunks
-            for event_type, data in stream_task(req.prompt, context=context):
-                yield f"data: {json.dumps({'type': event_type, 'data': data})}\n\n"
-        except Exception as exc:
-            logger.error("Skill test execution error: %s", exc, exc_info=True)
-            yield f"data: {json.dumps({'type': 'error', 'detail': str(exc)})}\n\n"
+        q: asyncio.Queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+        sentinel = object()
+
+        def _worker():
+            try:
+                for event_type, data in stream_task(req.prompt, context=context):
+                    loop.call_soon_threadsafe(q.put_nowait, ("chunk", event_type, data))
+            except Exception as exc:
+                logger.error("Skill test execution error: %s", exc, exc_info=True)
+                loop.call_soon_threadsafe(q.put_nowait, ("error", None, "Skill test execution failed."))
+            finally:
+                loop.call_soon_threadsafe(q.put_nowait, ("done", None, sentinel))
+
+        threading.Thread(target=_worker, daemon=True).start()
+        while True:
+            kind, event_type, data = await q.get()
+            if kind == "done":
+                break
+            if kind == "error":
+                yield f"data: {json.dumps({'type': 'error', 'detail': data})}\n\n"
+                break
+            yield f"data: {json.dumps({'type': event_type, 'data': data})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
@@ -1649,8 +1652,8 @@ def admin_get_stats(current_user=fastapi.Depends(modules.auth.require_admin)):
 
 
 @app.get("/admin/encyclopedia", response_class=fastapi.responses.HTMLResponse, tags=["admin"])
-def admin_get_encyclopedia():
-    """Get standalone interactive 240-query technical encyclopedia viewer."""
+def admin_get_encyclopedia(current_user=fastapi.Depends(modules.auth.require_admin)):
+    """Get standalone interactive 240-query technical encyclopedia viewer. Requires admin role."""
     viewer_path = os.path.join(os.path.dirname(__file__), "audit_240_viewer.html")
     if os.path.exists(viewer_path):
         with open(viewer_path, "r", encoding="utf-8") as f:
@@ -1659,8 +1662,8 @@ def admin_get_encyclopedia():
 
 
 @app.get("/admin/encyclopedia/json", tags=["admin"])
-def admin_get_encyclopedia_json():
-    """Get raw JSON of all 240 queries and verified answers."""
+def admin_get_encyclopedia_json(current_user=fastapi.Depends(modules.auth.require_admin)):
+    """Get raw JSON of all 240 queries and verified answers. Requires admin role."""
     json_path = os.path.join(os.path.dirname(__file__), "agent_240_full_queries_and_answers.json")
     if os.path.exists(json_path):
         with open(json_path, "r", encoding="utf-8") as f:
@@ -1688,15 +1691,16 @@ async def screener_endpoint(
     current_user=fastapi.Depends(modules.auth.get_current_user),
 ):
     """Full institutional-grade multi-factor stock screening. Requires authentication."""
+    import asyncio
     if not _screener_endpoints_available or not _screener_api_agent:
         raise HTTPException(status_code=503, detail="Screener agent not available")
     try:
         request_obj = ScreenerAPIRequest(**body).to_screen_request()
-        response = _screener_api_agent.screen(request_obj)
+        response = await asyncio.to_thread(_screener_api_agent.screen, request_obj)
         return response.model_dump()
     except Exception as exc:
         logger.error("Screener endpoint error: %s", exc, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail="Screener request failed.")
 
 
 @app.get("/screener/strategies", tags=["screener"])
@@ -1714,12 +1718,15 @@ async def get_market_regime(
     current_user=fastapi.Depends(modules.auth.get_current_user),
 ):
     """Get current market regime classification using dynamic indicators. Requires authentication."""
+    import asyncio
     if _screener_endpoints_available and _screener_api_agent:
         try:
             from modules.technical import compute_indicators
-            # Attempt to fetch broad benchmark index indicators (NIFTY 50 / SPY)
-            indicators = compute_indicators("^NSEI") or compute_indicators("SPY") or compute_indicators("RELIANCE.NS")
-            regime = _screener_api_agent.regime.detect_regime(indicators)
+            def _fetch_regime():
+                indicators = compute_indicators("^NSEI") or compute_indicators("SPY") or compute_indicators("RELIANCE.NS")
+                regime = _screener_api_agent.regime.detect_regime(indicators)
+                return indicators, regime
+            indicators, regime = await asyncio.to_thread(_fetch_regime)
             regime_value = regime.value if hasattr(regime, "value") else str(regime)
             return {
                 "regime": regime_value,
@@ -1774,7 +1781,8 @@ async def get_screener_provenance(
             "governance_specification": _GOVERNANCE_SPEC,
         }
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Screener provenance error: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to retrieve provenance specification.")
 
 
 # ─── Modular Routers (FIX-18) ─────────────────────────────────────────────────

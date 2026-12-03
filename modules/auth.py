@@ -284,23 +284,24 @@ GUEST_USER = UserAccount(
 # ─── Authentication Dependencies ─────────────────────────────────────────────
 
 
-async def get_current_user(
+async def _resolve_user_from_credentials(
     request: Request,
-    token: Optional[str] = Depends(oauth2_scheme),
-    db: Session = Depends(get_session)
+    token: Optional[str],
+    db: Session,
+    allow_visitor: bool = False,
 ) -> UserAccount:
-    """
-    FastAPI Dependency to ensure authentication via:
-    1. X-API-Key header (for service-to-service requests like FinGenIQ)
-    2. Bearer JWT Token (for logged-in web/mobile users)
-    3. Guest Visitor fallback (for unauthenticated web chat visitors)
-    """
+    """Resolve UserAccount from API Key or JWT Bearer token."""
+    import hmac
+
     # 1. Check API Key authentication first
     provided_api_key = request.headers.get(API_KEY_HEADER, "")
-    if API_KEY and provided_api_key == API_KEY:
+    if API_KEY and provided_api_key and hmac.compare_digest(provided_api_key, API_KEY):
         return SERVICE_USER
 
-    # 2. Check JWT Bearer token authentication
+    # 2. Check JWT Bearer token authentication (or httpOnly cookie fallback)
+    if not token:
+        token = request.cookies.get("aarkaai_token")
+
     if token:
         try:
             payload = jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
@@ -323,6 +324,13 @@ async def get_current_user(
                     headers={"WWW-Authenticate": "Bearer"},
                 )
 
+            # Enforce visitor scope separation
+            if payload.get("role") == "visitor" and not allow_visitor:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Full account authentication required for this operation.",
+                )
+
             user_id: str = payload.get("sub")
             if user_id:
                 import config
@@ -330,15 +338,24 @@ async def get_current_user(
                     from modules.mongo_repository import UserRepo
                     mongo_user_doc = UserRepo.get_by_id(user_id)
                     if mongo_user_doc and mongo_user_doc.get("is_active"):
+                        effective_role = "visitor" if payload.get("role") == "visitor" else mongo_user_doc.get("role", "user")
                         return UserAccount(
                             id=mongo_user_doc["id"],
                             email=mongo_user_doc["email"],
                             name=mongo_user_doc.get("name", ""),
-                            role=mongo_user_doc.get("role", "user"),
+                            role=effective_role,
                             is_active=mongo_user_doc.get("is_active", 1)
                         )
                 user = db.query(UserAccount).filter(UserAccount.id == user_id).first()
                 if user and user.is_active:
+                    if payload.get("role") == "visitor":
+                        return UserAccount(
+                            id=user.id,
+                            email=user.email,
+                            name=user.name,
+                            role="visitor",
+                            is_active=user.is_active,
+                        )
                     return user
         except jwt.ExpiredSignatureError:
             raise HTTPException(
@@ -355,12 +372,20 @@ async def get_current_user(
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-    # Missing credentials -> 401 Unauthorized
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Authentication required. Please provide a valid Bearer token or API key.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+async def get_current_user(
+    request: Request,
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_session)
+) -> UserAccount:
+    """FastAPI Dependency requiring a full authenticated user or service API key (rejects visitor tokens)."""
+    return await _resolve_user_from_credentials(request=request, token=token, db=db, allow_visitor=False)
 
 
 async def get_optional_user(
@@ -369,11 +394,11 @@ async def get_optional_user(
     db: Session = Depends(get_session),
 ) -> UserAccount:
     """
-    FastAPI Dependency that resolves the authenticated user if credentials are provided,
-    otherwise gracefully falls back to GUEST_USER (for public guest chat/stream endpoints).
+    FastAPI Dependency that resolves the authenticated user (including scoped visitor tokens)
+    if credentials are provided, otherwise falls back to GUEST_USER.
     """
     try:
-        return await get_current_user(request=request, token=token, db=db)
+        return await _resolve_user_from_credentials(request=request, token=token, db=db, allow_visitor=True)
     except HTTPException:
         return GUEST_USER
 

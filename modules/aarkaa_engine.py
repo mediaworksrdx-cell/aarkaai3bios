@@ -25,6 +25,14 @@ _model_gpu = None
 _model_coder_gpu = None
 _is_stub = True
 _model_lock = threading.RLock()
+_monitor_started = False
+_active_generations = 0
+_active_gen_lock = threading.Lock()
+_last_pipeline_metrics = {
+    "verifier_passed": True,
+    "confidence": 0.9,
+    "latency": 0.0,
+}
 _last_active_time = time.time()
 _idle_timeout = int(os.getenv("AARKAAI_IDLE_TIMEOUT", "300"))  # 5 minutes default
 _gguf_file_path = None
@@ -243,9 +251,14 @@ _LANG_NAMES = {
 
 _GGUF_CANDIDATES = [
     # 7B Primary Model (Highest Reasoning Quality & High Speed) -- priority 1
+    Path(MODEL_PATH).parent / "aarkaa-7b" / "aarkaa-7b-q8.gguf",
+    Path(MODEL_PATH).parent / "aarkaa-7b" / "aarkaa-7b-f16.gguf",
+    Path(MODEL_PATH).parent / "aarkaa-7b" / "aarkaa-7b-q16.gguf",
+    Path(MODEL_PATH).parent / "aarkaa-7b" / "aarkaa-7b.gguf",
     Path(MODEL_PATH).parent / "aarkaa-7b-q8.gguf",
     Path(MODEL_PATH).parent / "aarkaa-7b-f16.gguf",
     Path(MODEL_PATH).parent / "aarkaa-7b-q16.gguf",
+    Path(MODEL_PATH).parent / "aarkaa-7b.gguf",
     Path(MODEL_PATH) / "aarkaa-7b-q8.gguf",
     Path(MODEL_PATH) / "aarkaa-7b-f16.gguf",
     Path(MODEL_PATH) / "aarkaa-7b-q16.gguf",
@@ -335,6 +348,16 @@ def _get_model(force_gpu=True, force_general=False):
 
         # General model loading (or fallback if coder loading failed)
         if _model_gpu is None:
+            # Reuse AARKA Infer's loaded Llama instance if available to prevent double VRAM/RAM load
+            if USE_AARKA_INFER:
+                adapter = _get_infer_adapter()
+                if adapter is not None and getattr(adapter.engine, "backend", None) is not None:
+                    backend_llm = getattr(adapter.engine.backend, "_llm", None)
+                    if backend_llm is not None:
+                        _model_gpu = backend_llm
+                        return _model_gpu
+            if _gguf_file_path is None:
+                return None
             with _model_lock:
                 if _model_gpu is None:
                     from llama_cpp import Llama
@@ -371,10 +394,15 @@ def _idle_monitor_loop():
         nighttime = _is_ist_nighttime()
         
         if nighttime:
-            # During nighttime, offload to CPU if idle longer than timeout
+            # During nighttime, offload to CPU if idle longer than timeout AND no generation is active
             elapsed = time.time() - _last_active_time
-            if (_model_gpu is not None or _model_coder_gpu is not None) and elapsed > _idle_timeout:
+            with _active_gen_lock:
+                in_flight = _active_generations
+            if in_flight == 0 and (_model_gpu is not None or _model_coder_gpu is not None) and elapsed > _idle_timeout:
                 with _model_lock:
+                    with _active_gen_lock:
+                        if _active_generations > 0:
+                            continue
                     if (_model_gpu is not None or _model_coder_gpu is not None) and elapsed > _idle_timeout:
                         logger.info("Model idle for %.1f seconds during nighttime IST. Offloading GPU VRAM...", elapsed)
                         try:
@@ -396,9 +424,9 @@ def _idle_monitor_loop():
                             logger.error("Failed to clear GPU model: %s", e)
         else:
             # During daytime, proactively pre-warm/keep the model loaded on the GPU
-            if _model_gpu is None:
+            if _model_gpu is None and _gguf_file_path is not None:
                 with _model_lock:
-                    if _model_gpu is None:
+                    if _model_gpu is None and _gguf_file_path is not None:
                         logger.info("Daytime IST detected. Pre-warming model on GPU for instant responses...")
                         try:
                             from llama_cpp import Llama
@@ -418,17 +446,24 @@ def _idle_monitor_loop():
 
 
 def init():
-    """Load the AARKAA GGUF model (3B preferred) directly on CPU or via AARKA Infer."""
-    global _model_gpu, _is_stub, _gguf_file_path, _gguf_coder_path
+    """Load the primary AARKAA-7B GGUF model (3B fallback) via AARKA Infer or llama.cpp."""
+    global _model_gpu, _is_stub, _gguf_file_path, _gguf_coder_path, _monitor_started
 
+    infer_loaded_real = False
     if USE_AARKA_INFER:
         adapter = _get_infer_adapter()
         if adapter is not None:
             try:
                 adapter._run_coroutine_sync(adapter.engine.initialize())
-                if adapter.engine.backend is not None and adapter.engine.backend.is_healthy():
+                backend = adapter.engine.backend
+                if backend is not None and backend.is_healthy():
                     _is_stub = False
-                    logger.info("AARKA Infer initialized and verified as active engine.")
+                    if getattr(backend, "name", "") in ("llama_cpp", "vllm"):
+                        infer_loaded_real = True
+                        backend_llm = getattr(backend, "_llm", None)
+                        if backend_llm is not None:
+                            _model_gpu = backend_llm
+                    logger.info("AARKA Infer initialized (backend=%s, real_weights=%s).", getattr(backend, "name", "unknown"), infer_loaded_real)
             except Exception as e:
                 logger.warning("Failed to initialize AARKA Infer in init(): %s", e)
 
@@ -445,15 +480,25 @@ def init():
             logger.info("Coder GGUF found: %s", _gguf_coder_path)
             break
 
+    if infer_loaded_real:
+        if gguf_file is not None:
+            _gguf_file_path = gguf_file
+        if not _monitor_started and _gguf_file_path is not None:
+            _monitor_started = True
+            t = threading.Thread(target=_idle_monitor_loop, daemon=True)
+            t.start()
+            logger.info("Idle monitor thread started.")
+        return
+
     if gguf_file is None:
-        logger.warning("GGUF model not found - running in STUB mode.")
-        _is_stub = True
+        if _is_stub:
+            logger.warning("GGUF model not found - running in STUB mode.")
         return
 
     _gguf_file_path = gguf_file
     _is_stub = False
 
-    # Detect model tier from filename
+    # Detect model tier from filename (7B primary, 3B fallback)
     model_tier = "7B" if "7b" in gguf_file.name.lower() else "3B"
 
     try:
@@ -470,10 +515,11 @@ def init():
         )
         logger.info("AARKAA-%s model loaded successfully (gpu_layers=%d, threads=%d, batch_threads=%d, batch=%d).", model_tier, _get_gpu_layers(), _get_threads(), _get_batch_threads(), 1024)
         
-        # Start idle monitor thread
-        t = threading.Thread(target=_idle_monitor_loop, daemon=True)
-        t.start()
-        logger.info("Idle monitor thread started.")
+        if not _monitor_started:
+            _monitor_started = True
+            t = threading.Thread(target=_idle_monitor_loop, daemon=True)
+            t.start()
+            logger.info("Idle monitor thread started.")
     except Exception as exc:
         logger.error("Failed to load AARKAA-%s model: %s. Running in STUB mode.", model_tier, exc)
         _is_stub = True
@@ -495,17 +541,47 @@ def _classify_and_plan(query: str) -> dict:
     }
 
 
+def get_primary_model_name() -> str:
+    """Return the active primary model identifier ('aarkaa-7b' primary, 'aarkaa-3b' fallback)."""
+    if _gguf_file_path is not None:
+        return "aarkaa-7b" if "7b" in _gguf_file_path.name.lower() else "aarkaa-3b"
+    if USE_AARKA_INFER:
+        adapter = _get_infer_adapter()
+        if adapter is not None and getattr(adapter.engine, "verification_report", None):
+            tier = adapter.engine.verification_report.details.get("tier")
+            if tier:
+                return tier
+    return "aarkaa-7b"
+
+
+def get_status_metadata() -> dict:
+    """Return live engine telemetry and active primary model metadata for /metrics."""
+    from config import MODAL_GPU_ENABLED
+    infer_healthy = False
+    infer_backend = "none"
+    if USE_AARKA_INFER:
+        adapter = _get_infer_adapter()
+        if adapter is not None and getattr(adapter.engine, "backend", None) is not None:
+            infer_backend = getattr(adapter.engine.backend, "name", "unknown")
+            infer_healthy = bool(adapter.engine.backend.is_healthy())
+
+    return {
+        "primary_model": get_primary_model_name(),
+        "is_stub": _is_stub,
+        "modal_gpu_enabled": MODAL_GPU_ENABLED,
+        "local_gguf_loaded": _model_gpu is not None,
+        "local_gguf_path": str(_gguf_file_path) if _gguf_file_path else None,
+        "coder_gguf_path": str(_gguf_coder_path) if _gguf_coder_path else None,
+        "aarka_infer_enabled": USE_AARKA_INFER,
+        "aarka_infer_backend": infer_backend,
+        "aarka_infer_healthy": infer_healthy,
+        "active_generations": _active_generations,
+    }
+
+
 def get_last_metrics() -> dict:
     """Returns the metrics of the last model inference execution."""
-    try:
-        from modules.aarkaa_engine import _last_pipeline_metrics
-        return _last_pipeline_metrics
-    except Exception:
-        return {
-            "verifier_passed": True,
-            "confidence": 0.9,
-            "latency": 0.0
-        }
+    return _last_pipeline_metrics
 
 
 def _find_repetition_pos(text: str) -> int | None:
@@ -1390,28 +1466,35 @@ def _generate_stream(prompt, max_new_tokens=16384, stop=None, temperature=0.7, f
                 logger.warning("AARKA Infer streaming failed (%s); falling back to legacy llama.cpp", e)
 
     # -- 3. Local Fallback (llama.cpp) --
-    model_instance = _get_model(force_gpu=True, force_general=force_general)
-    if _is_stub or model_instance is None:
-        yield _stub_response(prompt)
-        return
+    global _active_generations
+    with _active_gen_lock:
+        _active_generations += 1
+    try:
+        model_instance = _get_model(force_gpu=True, force_general=force_general)
+        if _is_stub or model_instance is None:
+            yield _stub_response(prompt)
+            return
 
-    with _model_lock:
-        raw_stream = (chunk["choices"][0]["text"] for chunk in model_instance(
-            prompt,
-            max_tokens=max_new_tokens,
-            temperature=temperature,
-            top_p=0.9,
-            repeat_penalty=1.0 if temperature < 0.1 else (1.08 if temperature < 0.3 else 1.18),
-            stop=stop_tokens,
-            stream=True
-        ))
-        first_token_seen = False
-        for token in _guard_token_stream(raw_stream, prompt_requests_code=prompt_requests_code, user_query=clean_user_q):
-            if not first_token_seen:
-                first_token_seen = True
-                ttft_ms = (time.perf_counter() - t_start) * 1000.0
-                _measure_prefix_cache_hit(prompt, "cpu_fallback", ttft_ms, model_instance)
-            yield token
+        with _model_lock:
+            raw_stream = (chunk["choices"][0]["text"] for chunk in model_instance(
+                prompt,
+                max_tokens=max_new_tokens,
+                temperature=temperature,
+                top_p=0.9,
+                repeat_penalty=1.0 if temperature < 0.1 else (1.08 if temperature < 0.3 else 1.18),
+                stop=stop_tokens,
+                stream=True
+            ))
+            first_token_seen = False
+            for token in _guard_token_stream(raw_stream, prompt_requests_code=prompt_requests_code, user_query=clean_user_q):
+                if not first_token_seen:
+                    first_token_seen = True
+                    ttft_ms = (time.perf_counter() - t_start) * 1000.0
+                    _measure_prefix_cache_hit(prompt, "cpu_fallback", ttft_ms, model_instance)
+                yield token
+    finally:
+        with _active_gen_lock:
+            _active_generations = max(0, _active_generations - 1)
 
 
 
@@ -1424,97 +1507,113 @@ def _truncate_agent_prompt(prompt_str: str, model_instance) -> str:
 
 def generate_raw(prompt, max_new_tokens=300, stop=None):
     """Raw generation for the agent loop (no truncation) with safe streaming stop word checks."""
-    model_instance = _get_model(force_gpu=True)
-    if _is_stub or model_instance is None:
-        return 'Final Answer: I am running in stub mode.'
-    
-    if stop is None:
-        stop = []
-
-    native_stop = ["<|im_end|>", "<|im_start|>", "<|endoftext|>"]
-    
-    # Truncate prompt if it is too long to prevent context overflow
-    prompt = _truncate_agent_prompt(prompt, model_instance)
-    
-    # Tokenize prompt to get exact prompt token count and pass tokens directly
-    prompt_tokens = model_instance.tokenize(prompt.encode("utf-8"), special=True)
-    prompt_len = len(prompt_tokens)
-    
-    # Dynamic context limit calculation
-    ctx_limit = getattr(model_instance, "n_ctx", lambda: MODEL_CONTEXT_WINDOW)() if callable(getattr(model_instance, "n_ctx", None)) else MODEL_CONTEXT_WINDOW
-    from config import RESERVED_OUTPUT_TOKENS as _reserved_out
-    max_tokens = max(1, min(max_new_tokens or 16384, ctx_limit - prompt_len - _reserved_out))
+    global _active_generations
+    with _active_gen_lock:
+        _active_generations += 1
+    try:
+        model_instance = _get_model(force_gpu=True)
+        if (_is_stub or model_instance is None) and USE_AARKA_INFER:
+            adapter = _get_infer_adapter()
+            if adapter is not None and getattr(adapter.engine, "backend", None) is not None and adapter.engine.backend.is_healthy():
+                try:
+                    raw_out = adapter.generate(prompt, max_tokens=max_new_tokens or 300, temperature=0.2, stop=stop)
+                    if raw_out and raw_out.strip():
+                        return raw_out.strip()
+                except Exception as infer_err:
+                    logger.warning("generate_raw AARKA Infer fallback failed: %s", infer_err)
+        if _is_stub or model_instance is None:
+            return 'Final Answer: I am running in stub mode.'
         
-    with _model_lock:
-        stream = model_instance(
-            prompt,
-            max_tokens=max_tokens,
-            temperature=0.2,
-            top_p=0.9,
-            repeat_penalty=1.1,
-            stop=native_stop,
-            stream=True
-        )
+        if stop is None:
+            stop = []
 
-        generated_text = ""
-        for chunk in stream:
-            token = chunk["choices"][0]["text"]
-            if token:
-                generated_text += token
-                # Check for custom stop sequences streamingly
-                for stop_word in stop:
-                    if stop_word in generated_text:
-                        idx = generated_text.index(stop_word)
-                        # Avoid premature cutoff on markdown divider '---'
-                        if stop_word == "---":
-                            if "\n---" in generated_text and idx > 15:
-                                return generated_text[:idx].strip()
-                            continue
-                        return generated_text[:idx].strip()
-                
-                # Auto-stop after Action Input line is completed to prevent hallucination
-                if "action input:" in generated_text.lower():
-                    ai_idx = generated_text.lower().index("action input:")
-                    json_part = generated_text[ai_idx:]
-                    import json
-                    start_idx = json_part.find("{")
-                    if start_idx != -1:
-                        # Search backwards for a valid JSON object
-                        for i in range(len(json_part) - 1, start_idx, -1):
-                            if json_part[i] == "}":
-                                try:
-                                    json.loads(json_part[start_idx:i+1])
-                                    # If it successfully parses as valid JSON, and a newline exists after the object
-                                    if "\n" in json_part[i+1:]:
-                                        return generated_text[:ai_idx + i + 1].strip()
-                                except json.JSONDecodeError:
-                                    pass
+        native_stop = ["<|im_end|>", "<|im_start|>", "<|endoftext|>"]
+        
+        # Truncate prompt if it is too long to prevent context overflow
+        prompt = _truncate_agent_prompt(prompt, model_instance)
+        
+        # Tokenize prompt to get exact prompt token count and pass tokens directly
+        prompt_tokens = model_instance.tokenize(prompt.encode("utf-8"), special=True)
+        prompt_len = len(prompt_tokens)
+        
+        # Dynamic context limit calculation
+        ctx_limit = getattr(model_instance, "n_ctx", lambda: MODEL_CONTEXT_WINDOW)() if callable(getattr(model_instance, "n_ctx", None)) else MODEL_CONTEXT_WINDOW
+        from config import RESERVED_OUTPUT_TOKENS as _reserved_out
+        max_tokens = max(1, min(max_new_tokens or 16384, ctx_limit - prompt_len - _reserved_out))
+            
+        with _model_lock:
+            stream = model_instance(
+                prompt,
+                max_tokens=max_tokens,
+                temperature=0.2,
+                top_p=0.9,
+                repeat_penalty=1.1,
+                stop=native_stop,
+                stream=True
+            )
 
-                if _has_repetition(generated_text):
-                    break
-    result = generated_text.strip()
-    if not result:
-        logger.warning("generate_raw: model returned empty output -- possible KV cache overflow (max_tokens=%d, prompt_len=%d). Falling back to Google Gemini...", max_tokens, prompt_len)
-        try:
-            from modules.external_agents import _get_genai_client
-            from google.genai import types
-            client = _get_genai_client()
-            if client:
-                fb_resp = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.2,
-                        max_output_tokens=max_new_tokens or 2048,
+            generated_text = ""
+            for chunk in stream:
+                token = chunk["choices"][0]["text"]
+                if token:
+                    generated_text += token
+                    # Check for custom stop sequences streamingly
+                    for stop_word in stop:
+                        if stop_word in generated_text:
+                            idx = generated_text.index(stop_word)
+                            # Avoid premature cutoff on markdown divider '---'
+                            if stop_word == "---":
+                                if "\n---" in generated_text and idx > 15:
+                                    return generated_text[:idx].strip()
+                                continue
+                            return generated_text[:idx].strip()
+                    
+                    # Auto-stop after Action Input line is completed to prevent hallucination
+                    if "action input:" in generated_text.lower():
+                        ai_idx = generated_text.lower().index("action input:")
+                        json_part = generated_text[ai_idx:]
+                        import json
+                        start_idx = json_part.find("{")
+                        if start_idx != -1:
+                            # Search backwards for a valid JSON object
+                            for i in range(len(json_part) - 1, start_idx, -1):
+                                if json_part[i] == "}":
+                                    try:
+                                        json.loads(json_part[start_idx:i+1])
+                                        # If it successfully parses as valid JSON, and a newline exists after the object
+                                        if "\n" in json_part[i+1:]:
+                                            return generated_text[:ai_idx + i + 1].strip()
+                                    except json.JSONDecodeError:
+                                        pass
+
+                    if _has_repetition(generated_text):
+                        break
+        result = generated_text.strip()
+        if not result:
+            logger.warning("generate_raw: model returned empty output -- possible KV cache overflow (max_tokens=%d, prompt_len=%d). Falling back to Google Gemini...", max_tokens, prompt_len)
+            try:
+                from modules.external_agents import _get_genai_client
+                from google.genai import types
+                client = _get_genai_client()
+                if client:
+                    fb_resp = client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            temperature=0.2,
+                            max_output_tokens=max_new_tokens or 2048,
+                        )
                     )
-                )
-                if fb_resp and fb_resp.text:
-                    logger.info("generate_raw successfully generated response via Gemini Flash fallback.")
-                    return fb_resp.text.strip()
-        except Exception as fb_err:
-            logger.error("generate_raw Gemini fallback failed: %s", fb_err)
-        return "I was unable to generate a response. Please try rephrasing your query."
-    return result
+                    if fb_resp and fb_resp.text:
+                        logger.info("generate_raw successfully generated response via Gemini Flash fallback.")
+                        return fb_resp.text.strip()
+            except Exception as fb_err:
+                logger.error("generate_raw Gemini fallback failed: %s", fb_err)
+            return "I was unable to generate a response. Please try rephrasing your query."
+        return result
+    finally:
+        with _active_gen_lock:
+            _active_generations = max(0, _active_generations - 1)
 
 
 def _is_list_header(text, pos):

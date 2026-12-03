@@ -12,21 +12,24 @@ export class AllowlistExecutionHarness {
       'npx',
       {
         binary: 'npx',
-        allowedSubcommands: /^(tsc|vitest|eslint|prettier|tsx)$/
+        allowedSubcommands: /^(tsc|vitest|eslint|prettier)$/,
+        blockedFlags: /^(-e|--eval|-p|--print|-c|--call|--yes|-y)$/i
       }
     ],
     [
       'node',
       {
         binary: 'node',
-        allowedSubcommands: /^(\-v|\-\-version|\-\-test|.+\.(mjs|js|ts))$/
+        allowedSubcommands: /^(-v|--version|--test|[^-].+\.(mjs|js|ts))$/,
+        blockedFlags: /^(-e|--eval|-p|--print|-r|--require|--import|--input-type)$/i
       }
     ],
     [
       'git',
       {
         binary: 'git',
-        allowedSubcommands: /^(status|diff|log|add|commit|rev-parse|branch)$/
+        allowedSubcommands: /^(status|diff|log|add|commit|rev-parse|branch)$/,
+        blockedFlags: /^(--upload-pack|--receive-pack|-c|--exec-path)$/i
       }
     ],
     [
@@ -48,7 +51,10 @@ export class AllowlistExecutionHarness {
       throw new Error(`SECURITY ALERT: Binary '${binary}' is not on the execution allowlist.`);
     }
 
-    if (args.length > 0 && spec.allowedSubcommands) {
+    if (spec.allowedSubcommands) {
+      if (args.length === 0) {
+        throw new Error(`SECURITY ALERT: Missing required subcommand/argument for binary '${binary}'.`);
+      }
       const primaryArg = args[0];
       if (!spec.allowedSubcommands.test(primaryArg)) {
         throw new Error(
@@ -59,11 +65,17 @@ export class AllowlistExecutionHarness {
 
     const crawlingRegex = /^(-R|--recursive|\/s)$/i;
     for (const arg of args) {
+      if (typeof arg !== 'string') {
+        throw new Error('SECURITY ALERT: All arguments must be strings.');
+      }
       if (crawlingRegex.test(arg)) {
         throw new Error(`RULE 8 VIOLATION: Recursive discovery argument '${arg}' is prohibited.`);
       }
-      if (/[\;&\|`\$\<\>]/.test(arg)) {
-        throw new Error(`SECURITY ALERT: Shell metacharacter detected in argument: '${arg}'`);
+      if (/[\;&\|`\$\<\>\r\n\0]/.test(arg)) {
+        throw new Error(`SECURITY ALERT: Shell metacharacter or control character detected in argument: '${arg}'`);
+      }
+      if (spec.blockedFlags && spec.blockedFlags.test(arg.split('=')[0])) {
+        throw new Error(`SECURITY ALERT: Blocked flag '${arg}' rejected for binary '${binary}'.`);
       }
     }
 

@@ -13,7 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Root path of the repository
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# Official AARKAA-3B checkpoint directory containing config.json, tokenizer.json, chat_template.jinja
+# Official model checkpoint directories
+AARKAA_7B_DIR = REPO_ROOT / "aarkaa-7b"
 AARKAA_3B_DIR = REPO_ROOT / "aarkaai 3b"
 
 
@@ -21,14 +22,17 @@ class InferConfig(BaseSettings):
     """Configuration settings for AARKA Infer serving engine."""
 
     # ── Model Identity & Identification ───────────────────────────────────────
-    # Reconciles rthshr/aarkaa-3b-v1 and aarkaa-ai/aarkaa-3b aliases
+    # AARKAA-7B is primary; AARKAA-3B aliases remain supported as fallback
     model_id: str = Field(
-        default="rthshr/aarkaa-3b-v1",
-        description="Canonical model identifier"
+        default="aarkaa-ai/aarkaa-7b",
+        description="Canonical primary model identifier (AARKAA-7B)"
     )
     model_aliases: List[str] = Field(
-        default=["aarkaa-ai/aarkaa-3b", "aarkaa-3b", "aarkaa-3b-v1", "default"],
-        description="Recognized aliases that route to AARKAA-3B"
+        default=[
+            "aarkaa-7b", "aarkaa-ai/aarkaa-7b", "aarka-2.0", "default",
+            "aarkaa-ai/aarkaa-3b", "aarkaa-3b", "aarkaa-3b-v1", "rthshr/aarkaa-3b-v1",
+        ],
+        description="Recognized aliases that route to primary AARKAA-7B (with 3B fallback)"
     )
 
     # ── Model Checkpoint & Architecture ──────────────────────────────────────
@@ -45,13 +49,15 @@ class InferConfig(BaseSettings):
         description="Path to Jinja2 chat template"
     )
 
-    # ── GGUF Prioritized Search Paths (Strictly 3B Focused) ───────────────────
-    # Prioritizes 3B quantized & fp16 models over any legacy 7B artifacts
+    # ── GGUF Prioritized Search Paths (7B Primary, 3B Fallback) ───────────────
     gguf_search_directories: List[Path] = Field(
         default=[
+            AARKAA_7B_DIR,
+            REPO_ROOT / "aarkaa-3b",
             AARKAA_3B_DIR,
             REPO_ROOT / "models",
             REPO_ROOT,
+            Path.home() / ".cache" / "huggingface" / "hub" / "models--rthshr--aarkaa-7b" / "snapshots",
             Path.home() / ".cache" / "huggingface" / "hub" / "models--rthshr--aarkaa-3b" / "snapshots",
             Path.home() / "models",
         ]

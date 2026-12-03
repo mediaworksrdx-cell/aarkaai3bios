@@ -133,17 +133,18 @@ def store_knowledge(topic: str, content: str, source: str = "auto_learn", user_i
     effective_user = user_id if user_id else _GLOBAL_USER
 
     try:
-        # Cosine distance deduplication check (distance <= 0.12 means similarity >= 0.88)
+        # Cosine distance deduplication check scoped to the owning user (prevents cross-user leakage)
         if _collection.count() > 0:
             dup_check = _collection.query(
                 query_embeddings=[vec.tolist()],
                 n_results=1,
+                where={"user_id": effective_user},
                 include=["distances"]
             )
             if dup_check and "distances" in dup_check and dup_check["distances"] and dup_check["distances"][0]:
                 closest_dist = dup_check["distances"][0][0]
                 if closest_dist <= 0.12:
-                    logger.info("Skipping duplicate knowledge store. Nearest neighbor cosine distance: %.4f", closest_dist)
+                    logger.info("Skipping duplicate knowledge store for user %s. Nearest neighbor cosine distance: %.4f", effective_user, closest_dist)
                     return
 
         _collection.add(
@@ -351,7 +352,8 @@ def search(query: str, top_k: int = 5, user_id: Optional[str] = None, query_doma
 
 def query_knowledge(query: str, threshold: float = 0.35, limit: int = 3, user_id: Optional[str] = None) -> list[dict]:
     """Compatibility retrieval function for BaseAgent and coordinator modules."""
-    return search(query, top_k=limit, user_id=user_id)
+    results = search(query, top_k=limit, user_id=user_id)
+    return [r for r in results if r.get("score", 0.0) >= threshold]
 
 
 def get_context(query: str, top_k: int = 3, user_id: Optional[str] = None,

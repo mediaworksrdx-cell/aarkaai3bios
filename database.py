@@ -108,6 +108,9 @@ class UserMemory(Base):
     """Key-value store for user preferences and facts."""
 
     __tablename__ = "user_memory"
+    __table_args__ = (
+        UniqueConstraint("user_id", "key", name="uq_user_memory_user_key"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(String(128), nullable=False, index=True)
@@ -217,7 +220,7 @@ class UserSettings(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(String(128), ForeignKey("users.id"), unique=True, nullable=False, index=True)
-    default_model = Column(String(64), default="aarka-2.0")
+    default_model = Column(String(64), default="aarkaa-7b")
     response_style = Column(String(32), default="balanced")  # concise | balanced | detailed | professional
     theme = Column(String(16), default="dark")               # dark | light | auto
     language = Column(String(8), default="en")               # ISO 639-1

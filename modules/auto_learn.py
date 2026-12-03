@@ -263,16 +263,30 @@ def _learn_implicit(user_id: str) -> bool:
         AUTO_LEARN_MIN_CONFIDENCE,
     )
 
-    # 1. Check total conversation count
-    session = SessionLocal()
-    try:
-        total_count = (
-            session.query(ConversationHistory)
-            .filter(ConversationHistory.user_id == user_id)
-            .count()
-        )
-    finally:
-        session.close()
+    use_mongo = memory._use_mongodb()
+
+    # 1. Check total conversation count (MongoDB when enabled, else SQLite)
+    total_count = 0
+    if use_mongo:
+        try:
+            from modules.mongo_repository import ConversationRepo
+            coll = ConversationRepo.get_collection()
+            if coll is not None:
+                total_count = coll.count_documents({"user_id": user_id})
+        except Exception as exc:
+            logger.warning("Implicit auto-learn Mongo count failed (%s); falling back to SQLite.", exc)
+            use_mongo = False
+
+    if not use_mongo:
+        session = SessionLocal()
+        try:
+            total_count = (
+                session.query(ConversationHistory)
+                .filter(ConversationHistory.user_id == user_id)
+                .count()
+            )
+        finally:
+            session.close()
 
     # Only trigger at interval boundaries
     if total_count == 0 or total_count % AUTO_LEARN_INTERVAL != 0:
@@ -293,45 +307,76 @@ def _learn_implicit(user_id: str) -> bool:
         return False  # Already learned at this milestone
 
     # 3. Fetch the last AUTO_LEARN_INTERVAL conversations (the fresh batch)
-    session = SessionLocal()
+    session = None
     try:
-        rows = (
-            session.query(ConversationHistory)
-            .filter(ConversationHistory.user_id == user_id)
-            .order_by(ConversationHistory.timestamp.desc())
-            .limit(AUTO_LEARN_INTERVAL)
-            .all()
-        )
-        if not rows:
+        if use_mongo:
+            from modules.mongo_repository import ConversationRepo
+            coll = ConversationRepo.get_collection()
+            raw_docs = list(
+                coll.find({"user_id": user_id}).sort("timestamp", -1).limit(AUTO_LEARN_INTERVAL)
+            ) if coll is not None else []
+            rows_normalized = [
+                {
+                    "id": str(d.get("_id", "")),
+                    "query": d.get("query", ""),
+                    "response": d.get("response", ""),
+                    "intent": d.get("intent", "general"),
+                    "confidence": d.get("confidence", 0.0),
+                    "source": d.get("source", "aarkaa-7b"),
+                }
+                for d in raw_docs
+            ]
+        else:
+            session = SessionLocal()
+            rows = (
+                session.query(ConversationHistory)
+                .filter(ConversationHistory.user_id == user_id)
+                .order_by(ConversationHistory.timestamp.desc())
+                .limit(AUTO_LEARN_INTERVAL)
+                .all()
+            )
+            rows_normalized = [
+                {
+                    "id": r.id,
+                    "query": r.query,
+                    "response": r.response,
+                    "intent": r.intent,
+                    "confidence": r.confidence,
+                    "source": r.source,
+                }
+                for r in rows
+            ]
+
+        if not rows_normalized:
             return False
 
         # 4. Apply quality filters
         conversations = []
-        for r in rows:
+        for r in rows_normalized:
             # Skip greetings
-            if r.query and r.query.strip().lower() in _GREETING_PATTERNS:
+            if r["query"] and r["query"].strip().lower() in _GREETING_PATTERNS:
                 continue
             # Skip short/empty responses
-            if not r.response or len(r.response) < AUTO_LEARN_MIN_RESPONSE_CHARS:
+            if not r["response"] or len(r["response"]) < AUTO_LEARN_MIN_RESPONSE_CHARS:
                 continue
             # Skip low-confidence responses
-            if (r.confidence or 0.0) < AUTO_LEARN_MIN_CONFIDENCE:
+            if (r["confidence"] or 0.0) < AUTO_LEARN_MIN_CONFIDENCE:
                 continue
             # Skip error/fallback responses
-            resp_lower = r.response[:300].lower()
+            resp_lower = r["response"][:300].lower()
             if any(marker in resp_lower for marker in _ERROR_MARKERS):
                 continue
             # Skip unverified finance responses (no verified data feed)
-            if r.intent in _UNVERIFIED_FINANCE_INTENTS and r.source == "aarkaa-3b":
+            if r["intent"] in _UNVERIFIED_FINANCE_INTENTS and r["source"] in ("aarkaa-3b", "aarkaa-7b"):
                 continue
 
             conversations.append({
-                "id": r.id,
-                "query": r.query,
-                "response": r.response,
-                "intent": r.intent,
-                "confidence": r.confidence or 0.0,
-                "source": r.source,
+                "id": r["id"],
+                "query": r["query"],
+                "response": r["response"],
+                "intent": r["intent"],
+                "confidence": r["confidence"] or 0.0,
+                "source": r["source"],
             })
 
         if len(conversations) < 3:
@@ -339,7 +384,7 @@ def _learn_implicit(user_id: str) -> bool:
 
         logger.info(
             "Implicit auto-learn triggered for user %s: %d/%d conversations passed quality filter",
-            user_id, len(conversations), len(rows),
+            user_id, len(conversations), len(rows_normalized),
         )
 
         # 5. Extract and store knowledge
@@ -373,7 +418,8 @@ def _learn_implicit(user_id: str) -> bool:
         logger.error("Implicit auto-learn failed: %s", exc)
         return False
     finally:
-        session.close()
+        if session is not None:
+            session.close()
 
 
 # ─── Knowledge Extraction ─────────────────────────────────────────────────────

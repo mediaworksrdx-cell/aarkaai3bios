@@ -33,9 +33,9 @@ async def get_mcp_servers(
 @router.post("/toggle")
 async def toggle_mcp_server(
     req: McpToggleRequest,
-    current_user=Depends(modules.auth.get_current_user)
+    current_user=Depends(modules.auth.require_admin)
 ):
-    """Dynamically enables or disables an MCP server with RBAC and active execution locks."""
+    """Dynamically enables or disables an MCP server with strict admin RBAC and active execution locks."""
     from modules.mcp_client import get_mcp_client
     client = get_mcp_client()
     success, msg = client.toggle_server(req.server_id, req.enabled)

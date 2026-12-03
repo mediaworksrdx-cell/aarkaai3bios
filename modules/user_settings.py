@@ -29,7 +29,7 @@ VALID_DENSITIES = {"compact", "comfortable"}
 
 # Default settings applied when a user has no stored preferences
 DEFAULT_SETTINGS = {
-    "default_model": "aarka-2.0",
+    "default_model": "aarkaa-7b",
     "response_style": "balanced",
     "theme": "dark",
     "language": "en",

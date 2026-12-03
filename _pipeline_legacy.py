@@ -1155,7 +1155,7 @@ def _write_previous_message_file(chat_ctx):
 
 # ─── Main Pipeline ───────────────────────────────────────────────────────────
 
-def process_query(query: str, user_id: str = "default", session_id: str = "default", mode: str = "production") -> PromptResponse:
+def process_query(query: str, user_id: str = "default", session_id: str = "default", mode: str = "production", model_override: str | None = None) -> PromptResponse:
     """
     End-to-end pipeline: receive a user query and return a
     fully-processed PromptResponse.
@@ -1173,6 +1173,37 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
     start = time.perf_counter()
     sources: list[str] = []
     context_parts: list[str] = []
+
+    # Support external agent model overrides in sync /prompt too (parity with /prompt/stream)
+    if model_override and (model_override.startswith("gemini") or model_override.startswith("claude") or model_override.startswith("gpt")):
+        chat_ctx = None
+        try:
+            chat_ctx = memory.get_chat_context(user_id, session_id, limit=15)
+        except Exception:
+            pass
+        web_context = ""
+        if any(w in query.lower() for w in ["latest news", "breaking news", "today's news", "live stock price", "current weather"]):
+            try:
+                from modules.web_search import get_web_context
+                web_context = get_web_context(query, max_results=3)
+            except Exception as exc:
+                logger.error("Failed to fetch web context for external agent: %s", exc)
+        if model_override.startswith("gemini"):
+            from modules.external_agents import stream_gemini_response
+            full_resp = "".join(stream_gemini_response(query, context=web_context, model_name=model_override, history=chat_ctx))
+        else:
+            from modules.external_agents import stream_claude_response
+            full_resp = "".join(stream_claude_response(query, context=web_context, model_name=model_override, history=chat_ctx))
+        _post_process(user_id, session_id, query, full_resp, "external_agent", 0.95, model_override, memory, auto_learn)
+        elapsed = round(time.perf_counter() - start, 3)
+        return PromptResponse(
+            response=full_resp,
+            intent="external_agent",
+            confidence=0.95,
+            sources=[model_override] + (["google_search"] if web_context else []),
+            detected_language="en",
+            processing_time=elapsed,
+        )
 
     # ── 0. Sanitize + Language Detection ──────────────────────────────────
     query = _sanitize_query(query)
@@ -1255,7 +1286,7 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
 
     # ── 1_sparc. SPARC Swarm Pipeline Integration (Synchronous) ───────────
     import modules.sparc_bridge as sparc_bridge
-    if sparc_bridge.is_sparc_mode(mode, query):
+    if sparc_bridge.is_sparc_mode(mode, query) or model_override == "aarka-sparc-swarm":
         logger.info("SPARC Swarm execution pipeline triggered for query: %s (mode=%s)", query[:80], mode)
         sparc_res = sparc_bridge.execute_sparc_swarm(query=query, user_id=user_id, session_id=session_id)
         report = sparc_bridge.format_sparc_report(sparc_res, query)
@@ -1406,7 +1437,7 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
 
             tool_result = process_with_tools(
                 query, user_id=user_id, user_tier=user_tier,
-                model_override=None  # Uses default 7B/Gemini
+                model_override=model_override  # Uses primary 7B unless explicitly overridden
             )
 
             if tool_result.permission_denied:
@@ -1502,7 +1533,8 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
     # full context gives better answers AND is 2x faster.
     primary_answer = ""
     primary_confidence = filter_confidence
-    sources.append("aarkaa-3b")
+    primary_model = aarkaa_engine.get_primary_model_name()
+    sources.append(primary_model)
 
     # ── Knowledge-First Probe (Feature-Flagged Beta) ──────────────────────
     _knowledge_hit = None
@@ -2019,7 +2051,7 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
 
     # ── 8. Store + auto-learn (post-process) ──────────────────────────────
     final_answer = aarkaa_engine.clean_response(final_answer)
-    main_source = sources[-1] if len(sources) > 1 else "aarkaa-3b"
+    main_source = sources[-1] if len(sources) > 1 else primary_model
     _post_process(
         user_id, session_id, query, final_answer,
         intent, combined_confidence, main_source,
@@ -2418,7 +2450,8 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
         except Exception as orch_exc:
             logger.warning("Orchestrator stream error (falling back to direct stream): %s", orch_exc)
 
-    sources.append("aarkaa-3b")
+    primary_model = aarkaa_engine.get_primary_model_name()
+    sources.append(primary_model)
 
     # ── Knowledge-First Probe (Feature-Flagged Beta) ──────────────────────
     _knowledge_hit_s = None

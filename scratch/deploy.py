@@ -5,12 +5,15 @@ import time
 import requests
 
 # ─── Configuration ────────────────────────────────────────────────────────────
-PEM_KEY = r"C:\Users\daarv\Downloads\aarkaai3b.pem"
-HOST = "16.170.206.243"
-PORT = 22
-USER = "ec2-user"
-REMOTE_DIR = "/workspace/aarkaai3b"
+PEM_KEY = os.getenv("AARKAAI_DEPLOY_PEM_KEY", os.path.expanduser("~/.ssh/aarkaai3b.pem"))
+HOST = os.getenv("AARKAAI_DEPLOY_HOST", "")
+PORT = int(os.getenv("AARKAAI_DEPLOY_PORT", "22"))
+USER = os.getenv("AARKAAI_DEPLOY_USER", "ec2-user")
+REMOTE_DIR = os.getenv("AARKAAI_DEPLOY_REMOTE_DIR", "/workspace/aarkaai3b")
 ZIP_NAME = "aarkaai_update.zip"
+
+if not HOST:
+    raise RuntimeError("AARKAAI_DEPLOY_HOST environment variable must be set before running deploy.py")
 
 FILES_TO_PACK = [
     "config.py",
@@ -150,7 +153,7 @@ mkdir_cmd = [
     "ssh",
     "-p", str(PORT),
     "-i", PEM_KEY,
-    "-o", "StrictHostKeyChecking=no",
+    "-o", "StrictHostKeyChecking=accept-new",
     "-o", "BatchMode=yes",
     f"{USER}@{HOST}",
     f"mkdir -p {REMOTE_DIR}"
@@ -164,7 +167,7 @@ scp_cmd = [
     "scp",
     "-P", str(PORT),
     "-i", PEM_KEY,
-    "-o", "StrictHostKeyChecking=no",
+    "-o", "StrictHostKeyChecking=accept-new",
     "-o", "BatchMode=yes",
     ZIP_NAME,
     f"{USER}@{HOST}:{REMOTE_DIR}/"
@@ -190,7 +193,7 @@ ssh_cmd = [
     "ssh",
     "-p", str(PORT),
     "-i", PEM_KEY,
-    "-o", "StrictHostKeyChecking=no",
+    "-o", "StrictHostKeyChecking=accept-new",
     "-o", "BatchMode=yes",
     f"{USER}@{HOST}",
     remote_commands
@@ -218,7 +221,7 @@ verify_cmd = [
     "ssh",
     "-p", str(PORT),
     "-i", PEM_KEY,
-    "-o", "StrictHostKeyChecking=no",
+    "-o", "StrictHostKeyChecking=accept-new",
     "-o", "BatchMode=yes",
     f"{USER}@{HOST}",
     "curl -s http://localhost:5000/health"
@@ -228,7 +231,7 @@ for attempt in range(8):
     try:
         print(f"Attempt {attempt+1}: Querying remote health check...")
         res = subprocess.run(verify_cmd, capture_output=True, text=True, encoding="utf-8")
-        if res.returncode == 0 and "200" in res.stdout or '"status"' in res.stdout:
+        if res.returncode == 0 and ("200" in res.stdout or '"status"' in res.stdout):
             print("Deployment verified successfully! Remote health check returned 200/status.")
             print(res.stdout)
             break

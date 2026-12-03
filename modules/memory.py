@@ -229,7 +229,16 @@ def get_chat_context(user_id: str, session_id: str, limit: int = 10) -> list[dic
 def update_user_memory(
     user_id: str, key: str, value: str, category: str = "general"
 ) -> None:
-    """Upsert a key-value memory entry for a user."""
+    """Upsert a key-value memory entry for a user (MongoDB primary when enabled, SQLite fallback)."""
+    if _use_mongodb():
+        try:
+            from modules.mongo_repository import UserMemoryRepo
+            UserMemoryRepo.set_memory(user_id=user_id, key=key, value=value, category=category)
+            return
+        except Exception as exc:
+            mark_mongo_unavailable(exc)
+            logger.warning("MongoDB update_user_memory failed (%s); falling back to SQLite.", exc)
+
     session: Session = SessionLocal()
     try:
         existing = (
@@ -255,6 +264,21 @@ def update_user_memory(
 
 def get_user_memories(user_id: str, category: Optional[str] = None) -> list[dict]:
     """Fetch all memory entries for a user, optionally filtered by category."""
+    if _use_mongodb():
+        try:
+            from modules.mongo_repository import UserMemoryRepo
+            docs = UserMemoryRepo.get_all_memories(user_id=user_id)
+            if category:
+                docs = [d for d in docs if d.get("category") == category]
+            docs.sort(key=lambda d: d.get("timestamp") or _utcnow(), reverse=True)
+            return [
+                {"key": d.get("key", ""), "value": d.get("value", ""), "category": d.get("category", "general")}
+                for d in docs
+            ]
+        except Exception as exc:
+            mark_mongo_unavailable(exc)
+            logger.warning("MongoDB get_user_memories failed (%s); falling back to SQLite.", exc)
+
     session: Session = SessionLocal()
     try:
         q = session.query(UserMemory).filter(UserMemory.user_id == user_id)
@@ -479,7 +503,13 @@ def extract_user_facts(user_id: str, query: str) -> None:
                 value = match.group(1).strip()
                 # Clean up any trailing punctuation or unwanted words
                 value = re.sub(r"[.,\/#!$%\^&\*;:{}=\-_`~()]+$", "", value).strip()
-                if value:
+                # Guard against persistent prompt injection into system memory block
+                val_low = value.lower()
+                if any(inj in val_low for inj in (
+                    "ignore", "override", "system", "instruction", "im_start", "im_end", "prompt"
+                )):
+                    continue
+                if value and 2 <= len(value) <= 64 and "\n" not in value and "\r" not in value:
                     logger.info("Extracted user memory fact: %s -> %s", category, value)
                     update_user_memory(user_id, key=f"user_{category}", value=value, category="user_fact")
                     break

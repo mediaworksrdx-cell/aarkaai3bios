@@ -151,6 +151,13 @@ chroma_db/
 *.json
 !modules/market_rules.json
 !agent_240_full_queries_and_answers.jsonl
+!tsconfig.json
+!package.json
+!package-lock.json
+!frontend/**/*.json
+!.github/**/*.json
+!.vscode/settings.json
+!*/Contents.json
 .tmp.*/
 .tmp*
 

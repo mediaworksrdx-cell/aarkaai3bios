@@ -31,6 +31,9 @@ export async function safeExec(
 
   const recursiveFlagRegex = /^(-R|--recursive|\/s)$/i;
   for (const arg of args) {
+    if (typeof arg !== 'string' || /[\r\n\0]/.test(arg)) {
+      throw new Error(`SECURITY ALERT: Invalid or control character in argument`);
+    }
     if (recursiveFlagRegex.test(arg)) {
       throw new Error(`RULE 8 VIOLATION: Recursive crawling argument rejected: ${arg}`);
     }

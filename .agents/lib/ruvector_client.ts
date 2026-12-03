@@ -39,16 +39,14 @@ export class PureTypeScriptVectorFallback implements IRuVectorClient {
   private dimension: number;
   private entries: StoredVector[];
   private idIndex: Map<string, number>;
-  private queryBuffer: Float32Array;
 
   constructor(dimension: number = 384) {
-    if (dimension <= 0) {
+    if (!Number.isInteger(dimension) || dimension <= 0) {
       throw new Error(`Dimension must be a positive integer, got ${dimension}`);
     }
     this.dimension = dimension;
     this.entries = [];
     this.idIndex = new Map();
-    this.queryBuffer = new Float32Array(dimension);
   }
 
   private validateVector(vec: number[]): void {
@@ -102,7 +100,7 @@ export class PureTypeScriptVectorFallback implements IRuVectorClient {
   }
 
   public async search(queryVector: number[], k: number = 5): Promise<SearchHit[]> {
-    if (k <= 0) return [];
+    if (!Number.isInteger(k) || k <= 0) return [];
     this.validateVector(queryVector);
 
     const len = this.dimension;
@@ -112,7 +110,7 @@ export class PureTypeScriptVectorFallback implements IRuVectorClient {
     }
     const invNorm = sumSq > 0 ? 1 / Math.sqrt(sumSq) : 0;
 
-    const q = this.queryBuffer;
+    const q = new Float32Array(len);
     for (let i = 0; i < len; i++) {
       q[i] = queryVector[i] * invNorm;
     }
@@ -224,8 +222,10 @@ export class RuVectorClientFactory {
     if (storagePath) {
       try {
         await fallback.loadFromFile(storagePath);
-      } catch {
-        // Fresh store if file does not exist yet
+      } catch (err: any) {
+        if (err?.code !== 'ENOENT') {
+          throw err;
+        }
       }
     }
     return fallback;

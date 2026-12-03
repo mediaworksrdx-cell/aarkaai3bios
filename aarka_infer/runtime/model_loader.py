@@ -32,6 +32,22 @@ class ArchitectureSpecs:
 
 
 @dataclass
+class ArchitectureSpecs7B:
+    """Canonical architectural specifications for AARKAA-7B (Qwen2 7B Primary)."""
+    architecture: str = "Qwen2ForCausalLM"
+    model_type: str = "qwen2"
+    num_hidden_layers: int = 28
+    num_attention_heads: int = 28
+    num_key_value_heads: int = 4
+    hidden_size: int = 3584
+    intermediate_size: int = 18944
+    vocab_size: int = 152064
+    max_position_embeddings: int = 32768
+    bos_token_id: int = 151643
+    eos_token_id: int = 151645
+
+
+@dataclass
 class VerificationReport:
     """Validation outcome for a candidate model checkpoint or config."""
     is_valid: bool
@@ -114,12 +130,14 @@ class ModelVerifier:
                 if "qwen2" not in arch_str.lower():
                     warnings.append(f"GGUF general.architecture is '{arch_str}', expected 'qwen2'")
 
-            # Check layer count
+            # Check layer count against both 7B primary and 3B fallback specs
+            is_7b_file = "7b" in gguf_path.name.lower()
+            expected_layers = ArchitectureSpecs7B.num_hidden_layers if is_7b_file else self.specs.num_hidden_layers
             layer_field = reader.get_field(f"{arch_str}.block_count") if arch_field else None
             if layer_field:
                 layers = int(layer_field.parts[-1])
-                if layers != self.specs.num_hidden_layers:
-                    warnings.append(f"GGUF layer count is {layers}, expected {self.specs.num_hidden_layers}")
+                if layers != expected_layers:
+                    warnings.append(f"GGUF layer count is {layers}, expected {expected_layers}")
 
             return True, warnings, errors
         except ImportError:
@@ -131,41 +149,63 @@ class ModelVerifier:
 
 
 class AarkaModelLoader:
-    """Discovers, verifies, and resolves the active AARKAA-3B model artifact."""
+    """Discovers, verifies, and resolves the active AARKAA model artifact (7B primary, 3B fallback)."""
 
     def __init__(self, verifier: Optional[ModelVerifier] = None):
         self.verifier = verifier or ModelVerifier()
         self.active_report: Optional[VerificationReport] = None
 
-    def discover_3b_gguf(self) -> Optional[Path]:
-        """Scans prioritized search directories strictly for 3B GGUF models."""
-        for directory in settings.gguf_search_directories:
-            if not directory.exists():
-                continue
-            for candidate_name in settings.gguf_candidates_3b:
+    def discover_primary_gguf(self) -> Optional[Path]:
+        """Scans all search directories strictly prioritizing AARKAA-7B GGUF models over 3B fallback."""
+        candidates_7b = [c for c in settings.gguf_candidates_3b if "7b" in c.lower()]
+        candidates_3b = [c for c in settings.gguf_candidates_3b if "7b" not in c.lower()]
+
+        # Priority 1: Exact 7B filenames across ALL search directories
+        for candidate_name in candidates_7b:
+            for directory in settings.gguf_search_directories:
+                if not directory.exists():
+                    continue
                 cand_path = directory / candidate_name
                 if cand_path.is_file() and cand_path.stat().st_size > 1024 * 1024:
-                    logger.info("Found verified AARKAA-3B GGUF: %s", cand_path)
+                    logger.info("Found verified AARKAA-7B primary GGUF: %s", cand_path)
                     return cand_path
 
-        # Recursive check in model cache if present (7B first, then 3B)
+        # Priority 1b: Glob *7b*.gguf across ALL search directories
         for directory in settings.gguf_search_directories:
             if directory.exists():
                 for found in directory.glob("*7b*.gguf"):
                     if found.stat().st_size > 1024 * 1024:
-                        logger.info("Found matching 7B GGUF: %s", found)
+                        logger.info("Found matching AARKAA-7B primary GGUF: %s", found)
                         return found
+
+        # Priority 2: Exact 3B fallback filenames across ALL search directories
+        for candidate_name in candidates_3b:
+            for directory in settings.gguf_search_directories:
+                if not directory.exists():
+                    continue
+                cand_path = directory / candidate_name
+                if cand_path.is_file() and cand_path.stat().st_size > 1024 * 1024:
+                    logger.info("Found AARKAA-3B fallback GGUF: %s", cand_path)
+                    return cand_path
+
+        # Priority 2b: Glob *3b*.gguf across ALL search directories
+        for directory in settings.gguf_search_directories:
+            if directory.exists():
                 for found in directory.glob("*3b*.gguf"):
                     if found.stat().st_size > 1024 * 1024:
-                        logger.info("Found matching 3B GGUF: %s", found)
+                        logger.info("Found matching AARKAA-3B fallback GGUF: %s", found)
                         return found
 
         return None
 
+    def discover_3b_gguf(self) -> Optional[Path]:
+        """Backward-compatible alias for discover_primary_gguf (7B primary, 3B fallback)."""
+        return self.discover_primary_gguf()
+
     def resolve_model(self, force_backend: Optional[str] = None) -> VerificationReport:
         """
         Determines the authoritative backend and model checkpoint.
-        Ensures 3B model is prioritized and validated.
+        Ensures 7B primary model is prioritized and validated (with 3B fallback).
         """
         target_backend = force_backend or settings.backend
         warnings: List[str] = []
@@ -177,8 +217,9 @@ class AarkaModelLoader:
         if not cfg_valid:
             warnings.extend(cfg_err)
 
-        # Step 2: GGUF Discovery
-        gguf_path = self.discover_3b_gguf()
+        # Step 2: GGUF Discovery (7B primary -> 3B fallback)
+        gguf_path = self.discover_primary_gguf()
+        resolved_tier = "aarkaa-7b" if (gguf_path is None or "7b" in gguf_path.name.lower()) else "aarkaa-3b"
 
         # Step 3: Determine backend
         if target_backend == "vllm":
@@ -189,6 +230,7 @@ class AarkaModelLoader:
                 backend_type="vllm",
                 details={
                     "model_id": settings.model_id,
+                    "tier": "aarkaa-7b",
                     "vllm_url": settings.vllm_api_url,
                     "target": "vLLM High-Throughput Engine"
                 },
@@ -207,6 +249,7 @@ class AarkaModelLoader:
                 backend_type="llama_cpp",
                 details={
                     "model_id": settings.model_id,
+                    "tier": resolved_tier,
                     "gguf_file": str(gguf_path),
                     "file_size_gb": round(gguf_path.stat().st_size / (1024**3), 2),
                     "threads": settings.n_threads,
@@ -221,7 +264,7 @@ class AarkaModelLoader:
                 errors.append(f"Requested backend '{target_backend}' not viable without model artifacts")
 
             warnings.append(
-                f"No 3B GGUF weights found in search directories. Falling back to verified AARKAA-3B mock runtime."
+                f"No 7B/3B GGUF weights found in search directories. Falling back to verified AARKAA mock runtime."
             )
             report = VerificationReport(
                 is_valid=True,
@@ -230,8 +273,9 @@ class AarkaModelLoader:
                 backend_type="mock",
                 details={
                     "model_id": settings.model_id,
+                    "tier": "aarkaa-7b",
                     "mode": "deterministic_verification_stub",
-                    "specs": ArchitectureSpecs().__dict__,
+                    "specs": ArchitectureSpecs7B().__dict__,
                 },
                 warnings=warnings,
                 errors=errors,

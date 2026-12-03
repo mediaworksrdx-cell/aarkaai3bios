@@ -231,7 +231,7 @@ class UserSettingsUpdate(BaseModel):
 class UserSettingsResponse(BaseModel):
     """Response containing user settings."""
     user_id: str
-    default_model: str = "aarka-2.0"
+    default_model: str = "aarkaa-7b"
     response_style: str = "balanced"
     theme: str = "dark"
     language: str = "en"

@@ -7,6 +7,7 @@ AARKAAI Backend – Production Middleware Stack
 """
 from __future__ import annotations
 
+import hmac
 import logging
 import time
 import uuid
@@ -18,13 +19,16 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from config import (
+    ALLOWED_ORIGINS,
     API_KEY,
     API_KEY_HEADER,
     IS_PRODUCTION,
+    JWT_ALGORITHM,
     PUBLIC_ROUTES,
     RATE_LIMIT_ENABLED,
     RATE_LIMIT_RPM,
     RESPONSE_CACHE_TTL,
+    SECRET_KEY,
 )
 
 import os
@@ -70,19 +74,29 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
         provided_key = request.headers.get(API_KEY_HEADER, "")
         auth_header = request.headers.get("Authorization", "")
 
-        # Validate X-API-Key header
-        key_valid = bool(API_KEY) and (provided_key == API_KEY)
+        # Constant-time API key comparison
+        key_valid = bool(API_KEY) and bool(provided_key) and hmac.compare_digest(provided_key, API_KEY)
 
-        # Validate Bearer token: must match API_KEY exactly, or a dedicated
-        # ADMIN_BEARER_TOKEN if configured. Never accept arbitrary Bearer values.
+        # Validate Bearer token: API_KEY, ADMIN_BEARER_TOKEN, or valid unrevoked JWT access token
         bearer_valid = False
         if auth_header.startswith("Bearer "):
             bearer_token = auth_header[7:].strip()
             admin_bearer = os.getenv("AARKAAI_ADMIN_BEARER_TOKEN", "")
-            bearer_valid = bool(bearer_token) and (
-                bearer_token == API_KEY or
-                (bool(admin_bearer) and bearer_token == admin_bearer)
-            )
+            if bearer_token and (
+                hmac.compare_digest(bearer_token, API_KEY)
+                or (bool(admin_bearer) and hmac.compare_digest(bearer_token, admin_bearer))
+            ):
+                bearer_valid = True
+            elif bearer_token:
+                try:
+                    import jwt as pyjwt
+                    from modules.auth import _is_token_revoked
+                    payload = pyjwt.decode(bearer_token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
+                    jti = payload.get("jti", "")
+                    if payload.get("type", "access") == "access" and (not jti or not _is_token_revoked(jti)):
+                        bearer_valid = True
+                except Exception:
+                    bearer_valid = False
 
         if not key_valid and not bearer_valid:
             logger.warning(
@@ -161,15 +175,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         is_auth = path.startswith("/auth/")
         effective_rpm = self._auth_rpm if is_auth else self.rpm
 
-        # Build CORS headers for 429 responses so browsers can read the error body
-        # (RateLimitMiddleware fires before CORSMiddleware in the stack)
-        origin = request.headers.get("origin", "*")
-        _cors_headers = {
-            "Retry-After": "",          # filled per-response below
-            "Access-Control-Allow-Origin": origin,
-            "Access-Control-Allow-Headers": "*",
-            "Access-Control-Allow-Credentials": "true",
-        }
+        # Build CORS headers for 429 responses using strict ALLOWED_ORIGINS allowlist
+        origin = request.headers.get("origin", "")
+        _cors_headers: dict[str, str] = {"Retry-After": ""}
+        if "*" in ALLOWED_ORIGINS:
+            _cors_headers["Access-Control-Allow-Origin"] = "*"
+            _cors_headers["Access-Control-Allow-Headers"] = "*"
+        elif origin and origin in ALLOWED_ORIGINS:
+            _cors_headers["Access-Control-Allow-Origin"] = origin
+            _cors_headers["Access-Control-Allow-Headers"] = "*"
+            _cors_headers["Access-Control-Allow-Credentials"] = "true"
+            _cors_headers["Vary"] = "Origin"
 
         def _rate_limit_response(retry_after: int) -> JSONResponse:
             headers = {**_cors_headers, "Retry-After": str(retry_after)}

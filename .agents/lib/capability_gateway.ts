@@ -18,9 +18,53 @@ export class HardenedCapabilityGateway {
 
   constructor(workspaceRoot: string, secretKeyHex?: string) {
     this.canonicalWorkspaceRoot = path.resolve(workspaceRoot);
-    this.secretKey = secretKeyHex
-      ? Buffer.from(secretKeyHex, 'hex')
-      : crypto.randomBytes(32);
+    if (secretKeyHex) {
+      if (!/^[0-9a-fA-F]{64,}$/.test(secretKeyHex) || secretKeyHex.length % 2 !== 0) {
+        throw new Error('CAPABILITY ERROR: secretKeyHex must be a valid even-length hex string of at least 64 chars (32 bytes)');
+      }
+      this.secretKey = Buffer.from(secretKeyHex, 'hex');
+    } else {
+      this.secretKey = crypto.randomBytes(32);
+    }
+  }
+
+  private assertRelativeFileId(fileId: string): string {
+    if (!fileId || typeof fileId !== 'string') {
+      throw new Error('CAPABILITY ERROR: fileId must be a valid non-empty string');
+    }
+    if (fileId.includes('\0')) {
+      throw new Error(`SECURITY ALERT: Null-byte attempted in fileId`);
+    }
+    // Reject absolute paths, Windows drive letters (C:...), UNC paths (\\...), and traversal segments
+    if (
+      path.isAbsolute(fileId) ||
+      /^[a-zA-Z]:/.test(fileId) ||
+      fileId.startsWith('\\\\') ||
+      fileId.startsWith('//')
+    ) {
+      throw new Error(`SECURITY ALERT: Absolute or drive-qualified path rejected: ${fileId}`);
+    }
+    const cleanPath = path.normalize(fileId).replace(/^[\\\/]+/, '');
+    if (
+      !cleanPath ||
+      cleanPath === '.' ||
+      /^[a-zA-Z]:/.test(cleanPath) ||
+      path.isAbsolute(cleanPath)
+    ) {
+      throw new Error(`SECURITY ALERT: Invalid normalized fileId: ${fileId}`);
+    }
+    const segments = cleanPath.split(/[\\\/]+/);
+    if (segments.includes('..')) {
+      throw new Error(`SECURITY ALERT: Path traversal attempted: ${fileId}`);
+    }
+    return cleanPath;
+  }
+
+  private isWithinRoot(candidatePath: string, rootPath: string): boolean {
+    const normCandidate = process.platform === 'win32' ? candidatePath.toLowerCase() : candidatePath;
+    const normRoot = process.platform === 'win32' ? rootPath.toLowerCase() : rootPath;
+    const rel = path.relative(normRoot, normCandidate);
+    return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
   }
 
   public async initialize(): Promise<void> {
@@ -37,11 +81,14 @@ export class HardenedCapabilityGateway {
     actions: CapabilityAction[],
     ttlMs: number = 300000
   ): CapabilityToken {
-    if (!fileId || typeof fileId !== 'string') {
-      throw new Error('CAPABILITY ERROR: fileId must be a valid non-empty string');
+    const cleanPath = this.assertRelativeFileId(fileId);
+    if (!Array.isArray(actions) || actions.length === 0) {
+      throw new Error('CAPABILITY ERROR: actions must be a non-empty array');
+    }
+    if (typeof ttlMs !== 'number' || !Number.isFinite(ttlMs) || ttlMs <= 0) {
+      throw new Error('CAPABILITY ERROR: ttlMs must be a positive finite number');
     }
 
-    const cleanPath = path.normalize(fileId).replace(/^[\\\/]+/, '');
     const expiresAt = Date.now() + ttlMs;
     const tokenId = `cap_${crypto.randomBytes(8).toString('hex')}`;
     const sortedActions = [...actions].sort();
@@ -76,11 +123,11 @@ export class HardenedCapabilityGateway {
   }
 
   public validateToken(token: CapabilityToken, requestedAction: CapabilityAction): void {
-    if (!token || !token.tokenId || !token.fileId || !token.signature) {
+    if (!token || !token.tokenId || !token.fileId || !token.signature || !Array.isArray(token.allowedActions)) {
       throw new Error('CAPABILITY ERROR: Malformed or missing capability token');
     }
 
-    if (Date.now() > token.expiresAt) {
+    if (typeof token.expiresAt !== 'number' || !Number.isFinite(token.expiresAt) || Date.now() > token.expiresAt) {
       throw new Error(`CAPABILITY ERROR: Token ${token.tokenId} has expired.`);
     }
 
@@ -90,6 +137,10 @@ export class HardenedCapabilityGateway {
       );
     }
 
+    if (!/^[0-9a-fA-F]{64}$/.test(token.signature)) {
+      throw new Error(`CAPABILITY ERROR: Cryptographic signature format invalid on token ${token.tokenId}.`);
+    }
+
     const sortedActions = [...token.allowedActions].sort();
     const payload = `${token.tokenId}:${token.fileId}:${sortedActions.join(',')}:${token.expiresAt}`;
     const expectedSig = crypto
@@ -97,17 +148,20 @@ export class HardenedCapabilityGateway {
       .update(payload)
       .digest('hex');
 
-    if (!crypto.timingSafeEqual(Buffer.from(token.signature, 'hex'), Buffer.from(expectedSig, 'hex'))) {
+    const sigBuf = Buffer.from(token.signature, 'hex');
+    const expectedBuf = Buffer.from(expectedSig, 'hex');
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
       throw new Error(`CAPABILITY ERROR: Cryptographic signature mismatch on token ${token.tokenId}.`);
     }
   }
 
   public async getValidatedPhysicalPath(fileId: string): Promise<string> {
-    if (fileId.includes('\0') || fileId.includes('..')) {
-      throw new Error(`SECURITY ALERT: Path traversal or null-byte attempted: ${fileId}`);
-    }
+    const cleanFileId = this.assertRelativeFileId(fileId);
+    const rawPath = path.resolve(this.canonicalWorkspaceRoot, cleanFileId);
 
-    const rawPath = path.resolve(this.canonicalWorkspaceRoot, fileId);
+    if (!this.isWithinRoot(rawPath, this.canonicalWorkspaceRoot)) {
+      throw new Error(`SECURITY ALERT: Resolved path escapes workspace root: ${fileId}`);
+    }
 
     let realTarget: string;
     try {
@@ -115,16 +169,20 @@ export class HardenedCapabilityGateway {
     } catch (err: any) {
       if (err.code === 'ENOENT') {
         let checkDir = path.dirname(rawPath);
-        while (checkDir !== this.canonicalWorkspaceRoot && checkDir.length > this.canonicalWorkspaceRoot.length) {
+        while (this.isWithinRoot(checkDir, this.canonicalWorkspaceRoot)) {
           try {
             const parentReal = await fs.realpath(checkDir);
-            if (!parentReal.startsWith(this.canonicalWorkspaceRoot + path.sep) && parentReal !== this.canonicalWorkspaceRoot) {
+            if (!this.isWithinRoot(parentReal, this.canonicalWorkspaceRoot)) {
               throw new Error(`SECURITY ALERT: Directory breakout attempted: ${fileId}`);
             }
             break;
           } catch (e: any) {
             if (e.code === 'ENOENT') {
-              checkDir = path.dirname(checkDir);
+              const parent = path.dirname(checkDir);
+              if (parent === checkDir) {
+                break;
+              }
+              checkDir = parent;
             } else {
               throw e;
             }
@@ -135,7 +193,7 @@ export class HardenedCapabilityGateway {
       throw err;
     }
 
-    if (!realTarget.startsWith(this.canonicalWorkspaceRoot + path.sep) && realTarget !== this.canonicalWorkspaceRoot) {
+    if (!this.isWithinRoot(realTarget, this.canonicalWorkspaceRoot)) {
       throw new Error(`SECURITY ALERT: Symlink breakout attempted to external path: ${realTarget}`);
     }
 

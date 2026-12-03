@@ -207,6 +207,15 @@ export class TransactionalSnapshotManager {
       try { await fs.unlink(up); } catch {}
     }
 
+    const evidence: RollbackEvidence = {
+      transactionId,
+      restoredFiles,
+      unlinkedOrphans,
+      errors,
+      phase: 'COMPLETE',
+      success: true
+    };
+
     // Success: clean release
     this.activeTransactions.delete(transactionId);
     return evidence;

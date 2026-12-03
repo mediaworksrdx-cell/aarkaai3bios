@@ -20,10 +20,9 @@ echo "Extracting updated files..."
 unzip -o aarkaai_update.zip
 rm -f aarkaai_update.zip
 
-# 2.5. Install dependencies (requirements + skill deps)
-echo "Installing dependencies..."
+# 2.5. Install pinned dependencies from requirements.txt
+echo "Installing pinned dependencies..."
 python3.13 -m pip install --quiet -r requirements.txt 2>&1 | tail -5
-python3.13 -m pip install --quiet chromadb python-docx python-pptx openpyxl pdfplumber pypdf reportlab pyyaml xlsxwriter weasyprint matplotlib 2>&1 | tail -5
 
 # 3. Run database migrations (only if migration script was sent)
 echo "Checking for database migrations..."
@@ -53,16 +52,19 @@ if [ -f nginx_site.conf ]; then
     sudo nginx -t && sudo systemctl reload nginx
 fi
 
-# 5. Restart backend service
+# 5. Restart backend service (prefer systemd unit when configured)
 echo "Restarting backend..."
-fuser -k 5000/tcp 2>/dev/null || true
-pkill -9 -f "uvicorn main:app" 2>/dev/null || true
-sleep 1
-
-# Start application in background
 if [ ! -f .env.production ]; then
     cp .env.production.template .env.production
 fi
-nohup env AARKAAI_IDLE_TIMEOUT=300 python3.13 -m uvicorn main:app --host 0.0.0.0 --port 5000 --workers 1 --env-file .env.production > aarkaai.log 2>&1 </dev/null &
-echo "Started aarkaai in background."
+if systemctl list-unit-files | grep -q "^aarkaai.service"; then
+    sudo systemctl restart aarkaai
+    echo "Restarted aarkaai systemd service."
+else
+    fuser -k 5000/tcp 2>/dev/null || true
+    pkill -9 -f "uvicorn main:app" 2>/dev/null || true
+    sleep 1
+    nohup env AARKAAI_IDLE_TIMEOUT=300 python3.13 -m uvicorn main:app --host 0.0.0.0 --port 5000 --workers 1 --env-file .env.production > aarkaai.log 2>&1 </dev/null &
+    echo "Started aarkaai in background."
+fi
 

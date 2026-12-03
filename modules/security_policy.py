@@ -94,14 +94,11 @@ BASH_ALWAYS_BLOCKED: list = [
 
 # === Bash: Permitted base commands ============================================
 BASH_ALLOWED_COMMANDS: FrozenSet[str] = frozenset({
-    "node", "npm", "npx",
-    "cat", "head", "tail", "wc", "grep", "find", "ls", "pwd", "echo",
-    "sort", "uniq", "tr", "cut", "awk", "sed",
-    "file", "stat", "du", "df", "tree",
+    "cat", "head", "tail", "wc", "grep", "ls", "pwd", "echo",
+    "sort", "uniq", "tr", "cut",
+    "file", "stat", "du", "df",
     "git", "diff",
-    "curl", "wget",
     "python", "python3", "pytest", "ruff", "mypy", "black", "flake8", "isort",
-    "make", "cmake",
     "mkdir", "touch", "cp", "mv",
 })
 
