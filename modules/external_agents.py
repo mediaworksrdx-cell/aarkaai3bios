@@ -11,9 +11,9 @@ import config
 
 logger = logging.getLogger(__name__)
 
-# Service account discovery & environment configuration
+# Service account discovery & environment configuration (skipped when VERTEX_API_KEY is set in .env)
 _DEFAULT_SA_PATH = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-if not _DEFAULT_SA_PATH or not os.path.exists(_DEFAULT_SA_PATH):
+if not (os.getenv("VERTEX_API_KEY") or getattr(config, "VERTEX_API_KEY", "")) and (not _DEFAULT_SA_PATH or not os.path.exists(_DEFAULT_SA_PATH)):
     # Dynamically search for service account json files in workspace root or parent
     search_dirs = [Path(__file__).parent.parent, Path.cwd(), Path.home()]
     for sdir in search_dirs:
@@ -32,8 +32,16 @@ if not _DEFAULT_SA_PATH or not os.path.exists(_DEFAULT_SA_PATH):
 def _get_genai_client():
     """Create and return a Google GenAI / Vertex AI client with robust authentication."""
     from google import genai
-    
-    # 1. Prioritize Vertex AI via Service Account / ADC
+
+    # 1. Prioritize Vertex AI API Key from .env (VERTEX_API_KEY)
+    vertex_api_key = os.getenv("VERTEX_API_KEY") or getattr(config, "VERTEX_API_KEY", "")
+    if vertex_api_key:
+        return genai.Client(
+            vertexai=True,
+            api_key=vertex_api_key,
+        )
+
+    # 2. Fallback: Vertex AI via Service Account / ADC
     sa_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
     if not sa_path or not os.path.exists(sa_path):
         search_dirs = [Path(__file__).parent.parent, Path.cwd(), Path.home()]
@@ -46,7 +54,7 @@ def _get_genai_client():
                 break
 
     if sa_path and os.path.exists(sa_path):
-        project = os.getenv("VERTEX_PROJECT") or getattr(config, "VERTEX_PROJECT", "orbital-heaven-504004-s2")
+        project = os.getenv("VERTEX_PROJECT") or getattr(config, "VERTEX_PROJECT", "project-c5b976e5-7955-485d-a40")
         location = os.getenv("VERTEX_LOCATION") or getattr(config, "VERTEX_LOCATION", "us-central1")
         return genai.Client(
             vertexai=True,
@@ -55,13 +63,13 @@ def _get_genai_client():
             http_options={"api_version": "v1beta1", "base_url": "https://aiplatform.googleapis.com/"},
         )
 
-    # 2. Secondary fallback: Gemini API Key (if Vertex AI SA is unavailable)
+    # 3. Secondary fallback: Gemini API Key (if Vertex AI key/SA is unavailable)
     gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or getattr(config, "GEMINI_API_KEY", "")
     if gemini_key:
         return genai.Client(api_key=gemini_key)
     
-    # 3. Default Vertex AI client
-    project = os.getenv("VERTEX_PROJECT") or getattr(config, "VERTEX_PROJECT", "orbital-heaven-504004-s2")
+    # 4. Default Vertex AI client
+    project = os.getenv("VERTEX_PROJECT") or getattr(config, "VERTEX_PROJECT", "project-c5b976e5-7955-485d-a40")
     location = os.getenv("VERTEX_LOCATION") or getattr(config, "VERTEX_LOCATION", "us-central1")
     return genai.Client(
         vertexai=True,
@@ -127,11 +135,11 @@ def stream_gemini_response(
     query: str,
     context: str = "",
     system_prompt: str = "",
-    model_name: str = "gemini-3.7-flash",
+    model_name: str = "gemini-3.8-flash",
     history: list = None,
 ) -> Generator[str, None, None]:
     """
-    Stream live tokens for Google Gemini 3.7 via Vertex AI or Google GenAI SDK.
+    Stream live tokens for Google Gemini 3.8 via Vertex AI or Google GenAI SDK.
     Supports multi-turn conversation history with refusal protection.
     """
     try:
@@ -160,9 +168,10 @@ def stream_gemini_response(
             parts=[types.Part.from_text(text=q_formatted)]
         ))
 
-        target_model = "gemini-3.7-flash"
-        if "pro" in model_name:
-            target_model = "gemini-3.7-flash"
+        default_gemini = getattr(config, "GEMINI_MODEL", "gemini-3.8-flash")
+        target_model = default_gemini
+        if model_name and model_name not in ("gemini-3.8", "gemini-3.8-flash", "gemini-3.7", "gemini-3.7-flash"):
+            target_model = model_name
 
         gemini_system = (
             "You are Aarka AI powered by Google Gemini, an enterprise-grade AI research, quantitative finance, and system architecture assistant. "
@@ -285,7 +294,7 @@ def stream_aarka_response(
         )
 
         response = client.models.generate_content_stream(
-            model="gemini-3.7-flash",
+            model=getattr(config, "GEMINI_MODEL", "gemini-3.8-flash"),
             contents=contents_list,
             config=gen_config,
         )

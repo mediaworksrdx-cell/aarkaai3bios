@@ -62,7 +62,7 @@ export function SettingsModal({ isOpen, onClose, user }: SettingsModalProps) {
   const [incognitoChat, setIncognitoChat] = useState(false);
 
   // 3. Model & Reasoning Settings
-  const [defaultModel, setDefaultModel] = useState<'aarka-2.0' | 'gemini-3.7' | 'claude-sonnet-5'>('aarka-2.0');
+  const [defaultModel, setDefaultModel] = useState<'aarka-2.0' | 'gemini-3.8' | 'claude-sonnet-5'>('aarka-2.0');
   const [defaultEffort, setDefaultEffort] = useState<'low' | 'medium' | 'high'>('medium');
 
   // 4. Web & Research Settings
@@ -410,14 +410,14 @@ export function SettingsModal({ isOpen, onClose, user }: SettingsModalProps) {
 
                     <button
                       type="button"
-                      onClick={() => setDefaultModel('gemini-3.7')}
+                      onClick={() => setDefaultModel('gemini-3.8')}
                       className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                        defaultModel === 'gemini-3.7' ? 'border-[var(--accent-primary)] bg-[var(--accent-muted)]' : 'border-[var(--border)] bg-[var(--bg-secondary)]'
+                        defaultModel === 'gemini-3.8' ? 'border-[var(--accent-primary)] bg-[var(--accent-muted)]' : 'border-[var(--border)] bg-[var(--bg-secondary)]'
                       }`}
                     >
                       <div className="flex items-center gap-2 mb-1">
                         <Cpu className="w-4 h-4 text-blue-400" />
-                        <span className="text-xs font-bold text-[var(--text-primary)]">Google Gemini 3.7</span>
+                        <span className="text-xs font-bold text-[var(--text-primary)]">Google Gemini 3.8</span>
                       </div>
                       <span className="text-[11px] text-[var(--text-secondary)] block">
                         Multimodal partner model with extended context capabilities.

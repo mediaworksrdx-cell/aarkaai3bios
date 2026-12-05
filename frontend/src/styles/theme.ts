@@ -42,8 +42,8 @@ export const MODEL_OPTIONS: ModelOption[] = [
     icon: '⚡',
   },
   {
-    id: 'gemini-3.7',
-    label: 'Google Gemini 3.7',
+    id: 'gemini-3.8',
+    label: 'Google Gemini 3.8',
     icon: '✨',
   },
   {

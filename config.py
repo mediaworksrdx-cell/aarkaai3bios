@@ -54,15 +54,13 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")  # Not used for Vertex AI; kept
 CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY", "")
 
 # ─── Vertex AI / GCP Credentials ──────────────────────────────────────────────
-# Path to the GCP service account JSON key file.
-# The google-genai SDK (and all google-cloud-* libraries) will automatically
-# pick this up via Application Default Credentials (ADC) when set.
-# MUST be set via environment variable — no hardcoded fallback.
+# Vertex AI Express / API Key and/or GCP service account JSON key file loaded from .env.
+VERTEX_API_KEY = os.getenv("VERTEX_API_KEY", "")
 GOOGLE_APPLICATION_CREDENTIALS = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "")
 if GOOGLE_APPLICATION_CREDENTIALS:
     os.environ.setdefault("GOOGLE_APPLICATION_CREDENTIALS", GOOGLE_APPLICATION_CREDENTIALS)
 
-VERTEX_PROJECT = os.getenv("VERTEX_PROJECT", "orbital-heaven-504004-s2")
+VERTEX_PROJECT = os.getenv("VERTEX_PROJECT", "project-c5b976e5-7955-485d-a40")
 VERTEX_LOCATION = os.getenv("VERTEX_LOCATION", "us-central1")
 
 
@@ -75,10 +73,7 @@ TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
 TWELVE_DATA_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")  # Must be a valid Vertex AI model ID
-# WARNING: Default changed from 'gemini-3.7-flash' (non-standard alias) to 'gemini-2.5-flash'.
-# Verify the model ID is listed in your GCP Vertex AI region before deployment.
-# Override via GEMINI_MODEL env var for custom internal aliases.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")  # Override via GEMINI_MODEL in .env
 
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5")
 
@@ -98,10 +93,10 @@ if len(SECRET_KEY) < 32:
     )
 
 # Warn if GCP credentials are missing in production
-if IS_PRODUCTION and not GOOGLE_APPLICATION_CREDENTIALS:
+if IS_PRODUCTION and not (GOOGLE_APPLICATION_CREDENTIALS or VERTEX_API_KEY or GEMINI_API_KEY):
     import warnings
     warnings.warn(
-        "GOOGLE_APPLICATION_CREDENTIALS not set — Vertex AI features will be unavailable.",
+        "No GCP/Vertex credentials set (VERTEX_API_KEY, GOOGLE_APPLICATION_CREDENTIALS, or GEMINI_API_KEY) — Vertex AI features will be unavailable.",
         RuntimeWarning,
         stacklevel=2,
     )

@@ -170,7 +170,7 @@ export function ChatContainer({
     exportToPdf({
       title: activeConversation?.title || 'Aarka AI Conversation',
       content: getFullConversationText(),
-      modelUsed: selectedModel === 'gemini-3.7' ? 'Google Gemini 3.7' : (selectedModel.startsWith('claude') || selectedModel.includes('sonnet')) ? 'Claude Sonnet 5' : 'Aarka AI',
+      modelUsed: (selectedModel === 'gemini-3.8' || selectedModel === 'gemini-3.7') ? 'Google Gemini 3.8' : (selectedModel.startsWith('claude') || selectedModel.includes('sonnet')) ? 'Claude Sonnet 5' : 'Aarka AI',
     });
   };
 
@@ -179,7 +179,7 @@ export function ChatContainer({
     exportToWord({
       title: activeConversation?.title || 'Aarka AI Conversation',
       content: getFullConversationText(),
-      modelUsed: selectedModel === 'gemini-3.7' ? 'Google Gemini 3.7' : (selectedModel.startsWith('claude') || selectedModel.includes('sonnet')) ? 'Claude Sonnet 5' : 'Aarka AI',
+      modelUsed: (selectedModel === 'gemini-3.8' || selectedModel === 'gemini-3.7') ? 'Google Gemini 3.8' : (selectedModel.startsWith('claude') || selectedModel.includes('sonnet')) ? 'Claude Sonnet 5' : 'Aarka AI',
     });
   };
 

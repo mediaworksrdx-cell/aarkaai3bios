@@ -26,8 +26,8 @@ export async function POST(request: NextRequest) {
     const effort = body.effort || 'medium';
 
     // Map to active backend engine targets
-    if (modelOverride === 'gemini-3.7' || modelOverride.startsWith('gemini')) {
-      modelOverride = 'gemini-3.7';
+    if (modelOverride === 'gemini-3.8' || modelOverride.startsWith('gemini')) {
+      modelOverride = 'gemini-3.8';
     } else if (modelOverride === 'claude-sonnet-5' || modelOverride.startsWith('claude') || modelOverride.includes('sonnet')) {
       modelOverride = 'claude-sonnet-5';
     } else {

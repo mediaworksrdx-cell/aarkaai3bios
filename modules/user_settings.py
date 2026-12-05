@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 # Valid option sets for settings validation
 VALID_MODELS = {
     "aarka-2.0", "aarkaa-7b", "aarkaa-3b",
+    "gemini-3.8", "gemini-3.8-flash",
     "gemini-3.7", "gemini-3.7-flash",
     "gemini-2.5", "gemini-2.5-flash", "gemini-2.5-pro",  # backward compat with stored user prefs
     "claude-sonnet-5", "claude-5", "claude-3.7", "claude-3.5", "claude-3-5-sonnet",

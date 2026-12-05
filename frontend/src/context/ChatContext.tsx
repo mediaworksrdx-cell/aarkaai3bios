@@ -147,7 +147,7 @@ export function ChatProvider({ children, user }: { children: React.ReactNode; us
           if (savedModel === 'aarkaa-7b' || savedModel === 'aarkaa-3b' || savedModel === 'aarkaa-2.0' || savedModel === 'aarka-2.0') {
             setSelectedModelState('aarka-2.0');
           } else if (savedModel.startsWith('gemini')) {
-            setSelectedModelState('gemini-3.7');
+            setSelectedModelState('gemini-3.8');
           } else if (savedModel.startsWith('claude') || savedModel.includes('sonnet')) {
             setSelectedModelState('claude-sonnet-5');
           } else {
@@ -299,7 +299,7 @@ export function ChatProvider({ children, user }: { children: React.ReactNode; us
     const normalized = model === 'aarkaa-7b' || model === 'aarkaa-3b' || model === 'aarkaa-2.0' || model === 'aarka-2.0'
       ? 'aarka-2.0'
       : model.startsWith('gemini')
-      ? 'gemini-3.7'
+      ? 'gemini-3.8'
       : (model.startsWith('claude') || model.includes('sonnet'))
       ? 'claude-sonnet-5'
       : model;
@@ -439,7 +439,7 @@ export function ChatProvider({ children, user }: { children: React.ReactNode; us
         role: 'assistant',
         content: '',
         timestamp: Date.now(),
-        modelUsed: model === 'gemini-3.7' ? 'Google Gemini 3.7' : (model.startsWith('claude') || model.includes('sonnet')) ? 'Claude Sonnet 5' : 'Aarka AI',
+        modelUsed: (model === 'gemini-3.8' || model === 'gemini-3.7') ? 'Google Gemini 3.8' : (model.startsWith('claude') || model.includes('sonnet')) ? 'Claude Sonnet 5' : 'Aarka AI',
         effort: effort,
         isStreaming: true,
       };
@@ -467,7 +467,7 @@ export function ChatProvider({ children, user }: { children: React.ReactNode; us
       abortControllerRef.current = new AbortController();
 
       let accumulated = '';
-      let finalModel = model === 'gemini-3.7' ? 'Google Gemini 3.7' : (model.startsWith('claude') || model.includes('sonnet')) ? 'Claude Sonnet 5' : 'Aarka AI';
+      let finalModel = (model === 'gemini-3.8' || model === 'gemini-3.7') ? 'Google Gemini 3.8' : (model.startsWith('claude') || model.includes('sonnet')) ? 'Claude Sonnet 5' : 'Aarka AI';
 
       try {
         const stream = streamChat(

@@ -9,7 +9,7 @@ const BACKEND_URL = process.env.BACKEND_URL || process.env.AARKAAI_BACKEND_URL |
 
 export async function POST(req: NextRequest) {
   try {
-    const { message, model = 'gemini-3.7-flash' } = await req.json();
+    const { message, model = 'gemini-3.8-flash' } = await req.json();
 
     if (!message || typeof message !== 'string') {
       return NextResponse.json({ error: 'Message is required' }, { status: 400 });
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Map FinGenIQ model selection → Backend model overrides
-    const modelOverride = 'gemini-3.7-flash';
+    const modelOverride = 'gemini-3.8-flash';
 
     // Call backend prompt streaming endpoint using service API key
     const res = await fetch(`${BACKEND_URL}/prompt/stream`, {

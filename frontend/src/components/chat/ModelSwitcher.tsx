@@ -26,7 +26,7 @@ export function ModelSwitcher({
   const activeModelId = selectedModel === 'aarkaa-2.0' || selectedModel === 'aarkaa-7b' || selectedModel === 'aarkaa-3b' || selectedModel === 'aarka-2.0'
     ? 'aarka-2.0'
     : selectedModel.startsWith('gemini')
-    ? 'gemini-3.7'
+    ? 'gemini-3.8'
     : (selectedModel.startsWith('claude') || selectedModel.includes('sonnet'))
     ? 'claude-sonnet-5'
     : selectedModel;

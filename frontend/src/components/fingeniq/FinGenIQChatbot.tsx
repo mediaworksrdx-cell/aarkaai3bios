@@ -12,8 +12,8 @@ interface Message {
 }
 
 const MODEL_OPTIONS = [
-  { id: 'gemini-3.7-flash', label: '♊ Gemini 3.7 Flash', desc: 'Google Vertex AI Flash Model' },
-  { id: 'gemini-3.7-flash', label: '♊ Gemini 3.7 Flash', desc: 'Google Vertex AI Pro Reasoning' },
+  { id: 'gemini-3.8-flash', label: '♊ Gemini 3.8 Flash', desc: 'Google Vertex AI Flash Model' },
+  { id: 'gemini-3.8-flash', label: '♊ Gemini 3.8 Flash', desc: 'Google Vertex AI Pro Reasoning' },
 ];
 
 const SUGGESTED_PROMPTS = [
@@ -34,7 +34,7 @@ export default function FinGenIQChatbot() {
     },
   ]);
   const [input, setInput] = useState('');
-  const [selectedModel, setSelectedModel] = useState('gemini-3.7-flash');
+  const [selectedModel, setSelectedModel] = useState('gemini-3.8-flash');
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
