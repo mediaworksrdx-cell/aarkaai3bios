@@ -66,6 +66,22 @@ def _get_infer_adapter():
     return _infer_adapter if _infer_adapter is not False else None
 
 
+def _infer_has_real_weights(adapter) -> bool:
+    """Return True only when AARKA Infer is backed by real model weights (not MockBackend)."""
+    if adapter is None:
+        return False
+    backend = getattr(getattr(adapter, "engine", None), "backend", None)
+    if backend is None or not backend.is_healthy():
+        return False
+    return getattr(backend, "name", "") in ("llama_cpp", "vllm")
+
+
+def _modal_gpu_ready() -> bool:
+    """Return True when the Modal Serverless GPU endpoint is enabled and out of cooldown."""
+    from config import MODAL_GPU_ENDPOINT, MODAL_GPU_ENABLED
+    return bool(MODAL_GPU_ENABLED and MODAL_GPU_ENDPOINT and time.time() >= _modal_breaker_cooldown_until)
+
+
 _LANG_NAMES = {
     "ab": "Abkhazian",
     "om": "Oromo",
@@ -456,14 +472,13 @@ def init():
             try:
                 adapter._run_coroutine_sync(adapter.engine.initialize())
                 backend = adapter.engine.backend
-                if backend is not None and backend.is_healthy():
+                if _infer_has_real_weights(adapter):
                     _is_stub = False
-                    if getattr(backend, "name", "") in ("llama_cpp", "vllm"):
-                        infer_loaded_real = True
-                        backend_llm = getattr(backend, "_llm", None)
-                        if backend_llm is not None:
-                            _model_gpu = backend_llm
-                    logger.info("AARKA Infer initialized (backend=%s, real_weights=%s).", getattr(backend, "name", "unknown"), infer_loaded_real)
+                    infer_loaded_real = True
+                    backend_llm = getattr(backend, "_llm", None)
+                    if backend_llm is not None:
+                        _model_gpu = backend_llm
+                logger.info("AARKA Infer initialized (backend=%s, real_weights=%s).", getattr(backend, "name", "unknown"), infer_loaded_real)
             except Exception as e:
                 logger.warning("Failed to initialize AARKA Infer in init(): %s", e)
 
@@ -1437,10 +1452,10 @@ def _generate_stream(prompt, max_new_tokens=16384, stop=None, temperature=0.7, f
         if yielded_any:
             return
 
-    # -- 2. AARKA Infer Runtime (Primary Unified Serving) --
+    # -- 2. AARKA Infer Runtime (Primary Unified Serving; real weights only) --
     if USE_AARKA_INFER:
         infer_adapter = _get_infer_adapter()
-        if infer_adapter is not None:
+        if _infer_has_real_weights(infer_adapter):
             yielded_any = False
             first_token_seen = False
             try:
@@ -1472,7 +1487,6 @@ def _generate_stream(prompt, max_new_tokens=16384, stop=None, temperature=0.7, f
     try:
         model_instance = _get_model(force_gpu=True, force_general=force_general)
         if _is_stub or model_instance is None:
-            yield _stub_response(prompt)
             return
 
         with _model_lock:
@@ -1514,7 +1528,7 @@ def generate_raw(prompt, max_new_tokens=300, stop=None):
         model_instance = _get_model(force_gpu=True)
         if (_is_stub or model_instance is None) and USE_AARKA_INFER:
             adapter = _get_infer_adapter()
-            if adapter is not None and getattr(adapter.engine, "backend", None) is not None and adapter.engine.backend.is_healthy():
+            if _infer_has_real_weights(adapter):
                 try:
                     raw_out = adapter.generate(prompt, max_tokens=max_new_tokens or 300, temperature=0.2, stop=stop)
                     if raw_out and raw_out.strip():
@@ -2218,7 +2232,7 @@ def final_response(query, context, intent="", lang="en", mode="production", hist
     return answer
 
 
-def stream_final_response(query, context, intent="", lang="en", mode="production", history=None, user_facts="", force_general=False):
+def stream_final_response(query, context, intent="", lang="en", mode="production", history=None, user_facts="", force_general=False, _allow_cloud_fallback=True):
     """Stream tokens for the final response pass."""
     q_low = query.lower().strip()
     is_provenance_directive = any(
@@ -2249,8 +2263,30 @@ def stream_final_response(query, context, intent="", lang="en", mode="production
         yield _SECTOR_GUARANTEE_RESPONSE
         return
 
-    if _is_stub:
+    def _fallback_cloud_or_stub():
+        if _allow_cloud_fallback:
+            try:
+                from modules.external_agents import stream_gemini_response
+                cloud_yielded = False
+                for tok in stream_gemini_response(
+                    query,
+                    context=context or "",
+                    history=history,
+                    _allow_native_fallback=False,
+                ):
+                    if tok:
+                        cloud_yielded = True
+                        yield tok
+                if cloud_yielded:
+                    return
+            except Exception as fb_exc:
+                logger.warning("stream_final_response Cloud Gemini failover failed: %s", fb_exc)
         yield _stub_response(query, context)
+
+    infer_adapter = _get_infer_adapter() if USE_AARKA_INFER else None
+    has_live_engine = (not _is_stub) or _infer_has_real_weights(infer_adapter) or _modal_gpu_ready()
+    if not has_live_engine:
+        yield from _fallback_cloud_or_stub()
         return
 
     try:
@@ -2280,10 +2316,17 @@ def stream_final_response(query, context, intent="", lang="en", mode="production
                 temp = result[2] if len(result) > 2 else 0.7
             logger.info("Rebuilt prompt: %d chars", len(prompt))
         
-        yield from _generate_stream(prompt, max_new_tokens=tokens, temperature=temp, force_general=force_general)
+        yielded_any = False
+        for token in _generate_stream(prompt, max_new_tokens=tokens, temperature=temp, force_general=force_general):
+            if token:
+                yielded_any = True
+                yield token
+        if not yielded_any:
+            logger.warning("stream_final_response: _generate_stream yielded no tokens -- failing over to Cloud Gemini.")
+            yield from _fallback_cloud_or_stub()
     except Exception as exc:
         logger.error("stream_final_response failed: %s", exc)
-        yield _stub_response(query, context)
+        yield from _fallback_cloud_or_stub()
 
 
 def _filter_history_repeats(query: str, history: list[dict] | None) -> list[dict] | None:
@@ -2991,7 +3034,7 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
 
 
 def is_available():
-    """Whether the real model is loaded."""
+    """Whether a real model engine (local weights, AARKA Infer real backend, or Modal GPU) is ready."""
     if USE_AARKA_INFER:
         adapter = _get_infer_adapter()
         if adapter is not None:
@@ -3000,6 +3043,8 @@ def is_available():
                     adapter._run_coroutine_sync(adapter.engine.initialize())
                 except Exception as e:
                     logger.warning("AARKA Infer on-demand initialization failed: %s", e)
-            if adapter.engine.backend is not None and adapter.engine.backend.is_healthy():
+            if _infer_has_real_weights(adapter):
                 return True
-    return not _is_stub
+    if not _is_stub:
+        return True
+    return _modal_gpu_ready()

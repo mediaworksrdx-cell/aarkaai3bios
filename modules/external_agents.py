@@ -127,11 +127,12 @@ def stream_gemini_response(
     query: str,
     context: str = "",
     system_prompt: str = "",
-    model_name: str = "gemini-3.7-flash",
+    model_name: str | None = None,
     history: list = None,
+    _allow_native_fallback: bool = True,
 ) -> Generator[str, None, None]:
     """
-    Stream live tokens for Google Gemini 3.7 via Vertex AI or Google GenAI SDK.
+    Stream live tokens for Google Gemini via Vertex AI or Google GenAI SDK.
     Supports multi-turn conversation history with refusal protection.
     """
     try:
@@ -160,9 +161,10 @@ def stream_gemini_response(
             parts=[types.Part.from_text(text=q_formatted)]
         ))
 
-        target_model = "gemini-3.7-flash"
-        if "pro" in model_name:
-            target_model = "gemini-3.7-flash"
+        default_gemini = getattr(config, "GEMINI_MODEL", "gemini-2.5-flash")
+        target_model = default_gemini if (not model_name or model_name == "gemini-3.7-flash") else model_name
+        if model_name and "pro" in model_name and model_name == "gemini-3.7-flash":
+            target_model = default_gemini
 
         gemini_system = (
             "You are Aarka AI powered by Google Gemini, an enterprise-grade AI research, quantitative finance, and system architecture assistant. "
@@ -208,7 +210,7 @@ def stream_gemini_response(
         if is_refusal_triggered:
             q_low = (query or "").lower()
             if any(p in q_low for p in ["guarantee that every returned company belongs", "belongs to the requested sectors", "belongs to the requested sector", "strict sector validation"]):
-                from aarkaa_engine import _SECTOR_GUARANTEE_RESPONSE
+                from modules.aarkaa_engine import _SECTOR_GUARANTEE_RESPONSE
                 yield _SECTOR_GUARANTEE_RESPONSE
             elif any(p in q_low for p in ["provide the exact source, timestamp", "field-level provenance", "data lineage", "lineage registry", "whether it is reported or calculated"]):
                 yield _COMPLIANCE_RESPONSE
@@ -218,9 +220,12 @@ def stream_gemini_response(
     except Exception as e:
         logger.warning("Gemini streaming error (%s) — falling back to Aarkaa Neural Engine", e)
 
+    if not _allow_native_fallback:
+        return
+
     # High-performance native fallback via Aarkaa Neural Engine
     from modules import aarkaa_engine
-    for token in aarkaa_engine.stream_final_response(query, context, intent="general_query", history=history):
+    for token in aarkaa_engine.stream_final_response(query, context, intent="general_query", history=history, _allow_cloud_fallback=False):
         yield token
 
 
@@ -229,12 +234,13 @@ def stream_aarka_response(
     context: str = "",
     system_prompt: str = "",
     history: list = None,
+    _allow_native_fallback: bool = True,
 ) -> Generator[str, None, None]:
     """
     Stream fast high-precision tokens for Aarka AI with refusal suppression and provenance enforcement.
     """
     from modules import aarkaa_engine
-    if aarkaa_engine.is_available():
+    if _allow_native_fallback and aarkaa_engine.is_available():
         logger.info("Serving via Native Aarka Neural Engine (%s)", getattr(aarkaa_engine, "_gguf_file_path", "live"))
         for token in aarkaa_engine.stream_final_response(query, context, intent="general_query", history=history):
             yield token
@@ -285,7 +291,7 @@ def stream_aarka_response(
         )
 
         response = client.models.generate_content_stream(
-            model="gemini-3.7-flash",
+            model=getattr(config, "GEMINI_MODEL", "gemini-2.5-flash"),
             contents=contents_list,
             config=gen_config,
         )
@@ -312,7 +318,7 @@ def stream_aarka_response(
         if is_refusal_triggered:
             q_low = (query or "").lower()
             if any(p in q_low for p in ["guarantee that every returned company belongs", "belongs to the requested sectors", "belongs to the requested sector", "strict sector validation"]):
-                from aarkaa_engine import _SECTOR_GUARANTEE_RESPONSE
+                from modules.aarkaa_engine import _SECTOR_GUARANTEE_RESPONSE
                 yield _SECTOR_GUARANTEE_RESPONSE
             elif any(p in q_low for p in ["provide the exact source, timestamp", "field-level provenance", "data lineage", "lineage registry", "whether it is reported or calculated"]):
                 yield _COMPLIANCE_RESPONSE
@@ -322,9 +328,12 @@ def stream_aarka_response(
     except Exception as e:
         logger.warning("Aarka high-speed streaming error (%s) — using Neural Engine", e)
 
+    if not _allow_native_fallback:
+        return
+
     # Local Neural Engine Fallback
     from modules import aarkaa_engine
-    for token in aarkaa_engine.stream_final_response(query, context, intent="general_query", history=history):
+    for token in aarkaa_engine.stream_final_response(query, context, intent="general_query", history=history, _allow_cloud_fallback=False):
         yield token
 
 
