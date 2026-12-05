@@ -895,6 +895,12 @@ _modal_breaker_failures = 0
 _modal_breaker_cooldown_until = 0.0
 
 
+def _modal_gpu_ready() -> bool:
+    """Whether the Modal Serverless GPU endpoint is enabled and not in cooldown."""
+    from config import MODAL_GPU_ENDPOINT, MODAL_GPU_ENABLED
+    return bool(MODAL_GPU_ENABLED and MODAL_GPU_ENDPOINT and time.time() >= _modal_breaker_cooldown_until)
+
+
 def _stream_modal_gpu(prompt, max_new_tokens=16384, stop=None, temperature=0.7, model_name="7b"):
     """Stream tokens directly from the serverless Modal GPU endpoint with automatic fallback."""
     global _modal_breaker_failures, _modal_breaker_cooldown_until
@@ -2147,7 +2153,7 @@ def final_response(query, context, intent="", lang="en", mode="production", hist
     if is_sector_guarantee:
         return _SECTOR_GUARANTEE_RESPONSE
 
-    if _is_stub:
+    if _is_stub and not _modal_gpu_ready():
         return _stub_response(query, context)
 
     feedback = ""
@@ -2249,7 +2255,7 @@ def stream_final_response(query, context, intent="", lang="en", mode="production
         yield _SECTOR_GUARANTEE_RESPONSE
         return
 
-    if _is_stub:
+    if _is_stub and not _modal_gpu_ready():
         yield _stub_response(query, context)
         return
 
@@ -2991,7 +2997,9 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
 
 
 def is_available():
-    """Whether the real model is loaded."""
+    """Whether the real model (local weights or Modal GPU) is loaded/available."""
+    if _modal_gpu_ready():
+        return True
     if USE_AARKA_INFER:
         adapter = _get_infer_adapter()
         if adapter is not None:
