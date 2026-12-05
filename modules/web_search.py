@@ -6,7 +6,6 @@ Used when latest information is required or RAG is insufficient.
 from __future__ import annotations
 
 import logging
-import re
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -128,21 +127,9 @@ def search_google_cse(query: str, max_results: int = 5) -> list[dict]:
 # ─── DuckDuckGo ───────────────────────────────────────────────────────────────
 
 
-_DDG_REGION_MAP = {
-    "en": "us-en",
-    "hi": "in-en",
-    "es": "es-es",
-    "fr": "fr-fr",
-    "de": "de-de",
-    "zh": "cn-zh",
-    "ja": "jp-jp",
-    "ko": "kr-kr",
-}
-
-
-def search_ddg(query: str, max_results: int = 5, region: str = "us-en") -> list[dict]:
+def search_ddg(query: str, max_results: int = 5) -> list[dict]:
     """
-    Search DuckDuckGo for web results constrained to a target region.
+    Search DuckDuckGo for web results.
 
     Returns list of dicts with keys: title, url, snippet
     """
@@ -151,13 +138,13 @@ def search_ddg(query: str, max_results: int = 5, region: str = "us-en") -> list[
 
         results = []
         with DDGS() as ddgs:
-            for r in ddgs.text(query, max_results=max_results, region=region):
+            for r in ddgs.text(query, max_results=max_results):
                 results.append({
                     "title": r.get("title", ""),
                     "url": r.get("href", r.get("link", "")),
                     "snippet": r.get("body", r.get("snippet", "")),
                 })
-        logger.info("DDG returned %d results (region=%s) for: %s", len(results), region, query[:60])
+        logger.info("DDG returned %d results for: %s", len(results), query[:60])
         return results
     except Exception as exc:
         logger.error("DDG search failed: %s", exc)
@@ -165,55 +152,6 @@ def search_ddg(query: str, max_results: int = 5, region: str = "us-en") -> list[
 
 
 # ─── Wikipedia ────────────────────────────────────────────────────────────────
-
-
-_WIKI_PREFIX_RE = re.compile(
-    r"^(?:what\s+is(?:\s+the)?|what\s+are(?:\s+the)?|what's|who\s+is|who\s+are|who\s+was|tell\s+me\s+about|explain|define)\s+",
-    re.IGNORECASE,
-)
-
-_NON_LATIN_SCRIPT_RE = re.compile(
-    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f]"
-)
-
-
-def _strip_wiki_question_prefix(query: str) -> str:
-    """Normalize conversational definition questions into Wikipedia topic candidates."""
-    cleaned = _WIKI_PREFIX_RE.sub("", (query or "").strip())
-    return cleaned.strip(" ?!.")
-
-
-def _is_language_mismatch(text: str, lang: str = "en") -> bool:
-    """Reject search snippets in non-Latin scripts when a Latin language is expected."""
-    lang_code = (lang or "en").lower().split("-")[0]
-    if lang_code not in ("en", "es", "fr", "de", "it", "pt", "nl"):
-        return False
-    return len(_NON_LATIN_SCRIPT_RE.findall(text or "")) >= 2
-
-
-def _search_wikipedia_title(term: str, target_lang: str) -> Optional[str]:
-    """Query the MediaWiki search API to resolve topic titles and bypass disambiguation."""
-    import json
-    import urllib.parse
-    import urllib.request
-
-    params = urllib.parse.urlencode({
-        "action": "query",
-        "list": "search",
-        "srsearch": term,
-        "format": "json",
-        "srlimit": 3,
-    })
-    url = f"https://{target_lang}.wikipedia.org/w/api.php?{params}"
-    req = urllib.request.Request(url, headers={"User-Agent": "AARKAAI/1.0 (https://aarkaai.local)"})
-    with urllib.request.urlopen(req, timeout=4) as response:
-        data = json.loads(response.read().decode("utf-8"))
-    for hit in data.get("query", {}).get("search", []):
-        title = hit.get("title", "")
-        snippet = hit.get("snippet", "").lower()
-        if title and "(disambiguation)" not in title.lower() and "may refer to:" not in snippet:
-            return title
-    return None
 
 
 def search_wikipedia(query: str, sentences: int = 5, lang: str = "en") -> Optional[str]:
@@ -230,42 +168,18 @@ def search_wikipedia(query: str, sentences: int = 5, lang: str = "en") -> Option
     try:
         import wikipediaapi
 
-        target_lang = (lang or "en").lower().split("-")[0]
         wiki = wikipediaapi.Wikipedia(
             user_agent="AARKAAI/1.0 (https://aarkaai.local)",
-            language=target_lang,
+            language=lang,
         )
         page = wiki.page(query)
 
-        stripped_query = _strip_wiki_question_prefix(query)
-        if not page.exists() and stripped_query and stripped_query.lower() != query.strip().lower():
-            page = wiki.page(stripped_query)
-
-        # Avoid injecting unrelated disambiguation picks; resolve missing multi-word queries via MediaWiki search
-        is_disambig = page.exists() and (
-            "(disambiguation)" in page.title.lower()
-            or "may refer to:" in page.summary[:160].lower()
-        )
-        if is_disambig:
-            return None
-        if not page.exists() and len((stripped_query or query).split()) >= 2:
-            search_term = stripped_query or query
-            resolved_title = None
-            try:
-                resolved_title = _search_wikipedia_title(search_term, target_lang)
-            except Exception:
-                resolved_title = None
-            if resolved_title:
-                resolved_page = wiki.page(resolved_title)
-                if resolved_page.exists():
-                    page = resolved_page
-
-        if not page.exists() and target_lang != "en":
+        if not page.exists() and lang != "en":
             wiki_en = wikipediaapi.Wikipedia(
                 user_agent="AARKAAI/1.0 (https://aarkaai.local)",
                 language="en",
             )
-            page = wiki_en.page(stripped_query or query)
+            page = wiki_en.page(query)
 
         if page.exists():
             summary = page.summary
@@ -274,7 +188,7 @@ def search_wikipedia(query: str, sentences: int = 5, lang: str = "en") -> Option
             truncated = ". ".join(sents[:sentences])
             if not truncated.endswith("."):
                 truncated += "."
-            logger.info("Wikipedia match: %s (%d chars, lang=%s)", page.title, len(truncated), target_lang)
+            logger.info("Wikipedia match: %s (%d chars, lang=%s)", page.title, len(truncated), lang)
             return f"[Wikipedia: {page.title}]\n{truncated}"
 
         return None
@@ -282,6 +196,8 @@ def search_wikipedia(query: str, sentences: int = 5, lang: str = "en") -> Option
         logger.error("Wikipedia search failed: %s", exc)
         return None
 
+
+import re
 
 def _is_live_tracker_snippet(text: str) -> bool:
     """Detect if a snippet or title looks like a live stock/crypto ticker or widget."""
@@ -390,31 +306,17 @@ def get_web_context(query: str, max_results: int = 5, lang: str = "en", filter_l
     Returns a single unified list of reference contexts sorted by composite quality score.
     """
     candidates = []
-    lang_code = (lang or "en").lower().split("-")[0]
-    ddg_region = _DDG_REGION_MAP.get(lang_code, "us-en")
 
     # 1. Search Tavily AI Search first (specialized for LLMs); fallback to Google CSE then DuckDuckGo
     search_results = search_tavily(query, max_results=max_results)
     if not search_results:
         search_results = search_google_cse(query, max_results=max_results)
     if not search_results:
-        search_results = search_ddg(query, max_results=max(max_results, 8), region=ddg_region)
-
-    # Filter out obvious language-mismatched results (e.g. CJK pages on English queries)
-    if search_results:
-        lang_filtered = [
-            r for r in search_results
-            if not _is_language_mismatch(f"{r.get('title', '')} {r.get('snippet', '')}", lang=lang_code)
-        ]
-        if lang_filtered:
-            search_results = lang_filtered
-        else:
-            # Drop all search results if every single hit is in a mismatched script
-            search_results = []
+        search_results = search_ddg(query, max_results=max_results)
 
     # 2. Extract Wikipedia page title if present in search results
     wiki_title = None
-    wiki_lang = lang_code
+    wiki_lang = lang
     if search_results:
         from urllib.parse import urlparse, unquote
         for r in search_results:
@@ -436,7 +338,7 @@ def get_web_context(query: str, max_results: int = 5, lang: str = "en", filter_l
         wiki_context = search_wikipedia(wiki_title, lang=wiki_lang)
 
     if not wiki_context:
-        wiki_context = search_wikipedia(query, lang=lang_code)
+        wiki_context = search_wikipedia(query, lang=lang)
 
     if wiki_context:
         # Extract title and summary text from Wikipedia context block
