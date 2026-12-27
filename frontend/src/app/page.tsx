@@ -6,7 +6,7 @@ import { ChatContainer } from '@/components/chat/ChatContainer';
 import { Sidebar } from '@/components/sidebar/Sidebar';
 import { LoginModal } from '@/components/auth/LoginModal';
 import { SettingsModal } from '@/components/settings/SettingsModal';
-import { getStoredToken, setStoredToken, clearToken, fetchVisitorToken } from '@/lib/api';
+import { getStoredToken, setStoredToken, clearToken, fetchVisitorToken, isOAuthCookieSession, setOAuthCookieSession } from '@/lib/api';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { User } from '@/types';
 
@@ -164,23 +164,23 @@ export default function HomePage() {
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
 
-  // Handle OAuth callback parameters (?auth=success&token=...&name=...&email=...)
+  // Handle OAuth callback redirect (?auth=success&name=...) — backend sets HttpOnly aarkaai_token cookie.
+  // Never accept or store JWT tokens from URL query parameters (prevents URL leakage & Login CSRF).
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.get('auth') === 'success') {
-        const token = params.get('token');
-        const name = params.get('name') || 'Google User';
-        const email = params.get('email') || 'user@aarka-ai.com';
+        const rawName = (params.get('name') || 'Authenticated User').trim().slice(0, 128);
+        const name = rawName || 'Authenticated User';
 
-        if (token) {
-          setStoredToken(token);
-        }
+        // Clear any stale visitor token so requests use the HttpOnly OAuth cookie instead of Bearer visitor JWT
+        clearToken();
+        setOAuthCookieSession(true);
 
         const authenticatedUser: User = {
           id: generateId(),
-          email,
+          email: '',
           name,
         };
 
@@ -202,6 +202,7 @@ export default function HomePage() {
   useEffect(() => {
     try {
       const token = getStoredToken();
+      const oauthCookie = isOAuthCookieSession();
       const rawUser = localStorage.getItem('aarka-user') || localStorage.getItem('aarkaa-user');
       const savedAnonymous = localStorage.getItem('aarka-anonymous') || localStorage.getItem('aarkaa-anonymous');
 
@@ -228,7 +229,8 @@ export default function HomePage() {
         } catch {}
       }
 
-      if (!token) {
+      // Only request an anonymous visitor token when neither a stored JWT nor an HttpOnly OAuth cookie session is active
+      if (!token && !oauthCookie) {
         fetchVisitorToken().then((res) => {
           if (res?.access_token) {
             setStoredToken(res.access_token);
@@ -288,9 +290,17 @@ export default function HomePage() {
   }, []);
 
   const handleLogout = useCallback(() => {
+    const existingToken = getStoredToken();
     setUser(null);
     setIsAnonymous(false);
     clearToken();
+    setOAuthCookieSession(false);
+    fetch('/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ access_token: existingToken }),
+    }).catch(() => {});
     try {
       localStorage.removeItem('aarka-user');
       localStorage.removeItem('aarkaa-user');

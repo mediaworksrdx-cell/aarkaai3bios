@@ -71,6 +71,10 @@ class PromptRequest(BaseModel):
     context: Optional[dict] = Field(default=None, description="Extra context payload")
     mode: Optional[str] = Field(default="production", description="Execution mode: 'production' or 'benchmark'")
     model_override: Optional[str] = Field(default=None, description="Optional model provider override: 'gemini', 'claude', 'aarkaa-7b'")
+    effort: Optional[str] = Field(default=None, description="Reasoning effort: 'low' | 'medium' | 'high'")
+    web_search_enabled: Optional[bool] = Field(default=None, description="Enable live web search for this query")
+    deep_research_enabled: Optional[bool] = Field(default=None, description="Enable deep research for this query")
+    market_data_enabled: Optional[bool] = Field(default=None, description="Enable live market data for this query")
 
     @field_validator("query")
     @classmethod

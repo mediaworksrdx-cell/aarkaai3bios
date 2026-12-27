@@ -40,6 +40,19 @@ class AarkaInferEngine:
         self.verification_report: Optional[VerificationReport] = None
         self._initialized = False
         self._init_lock = asyncio.Lock()
+        self._init_lock_loop: Optional[asyncio.AbstractEventLoop] = None
+
+    def _get_init_lock(self) -> asyncio.Lock:
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            return self._init_lock
+        if self._init_lock_loop is None:
+            self._init_lock_loop = running
+        elif self._init_lock_loop is not running:
+            self._init_lock_loop = running
+            self._init_lock = asyncio.Lock()
+        return self._init_lock
 
     @classmethod
     def get_instance(cls) -> AarkaInferEngine:
@@ -50,7 +63,7 @@ class AarkaInferEngine:
 
     async def initialize(self, force_backend: Optional[str] = None) -> bool:
         """Initializes model verifier, backend hardware, and tokenizer."""
-        async with self._init_lock:
+        async with self._get_init_lock():
             if self._initialized and self.backend and self.backend.is_healthy():
                 return True
 

@@ -147,14 +147,14 @@ class MomentumEngine:
             if volume_ratio > 2.0 and change_pct > 0:
                 raw_score += 2.0
                 evidence.append(f"Volume surge ({volume_ratio:.1f}x average) with positive price action — strong confirmation")
+            elif volume_ratio > 2.0 and change_pct < 0:
+                evidence.append(f"Volume surge ({volume_ratio:.1f}x) on down day — potential distribution")
             elif volume_ratio > 1.5 and change_pct > 0:
                 raw_score += 1.5
                 evidence.append(f"Elevated volume ({volume_ratio:.1f}x) confirming upward move")
             elif volume_ratio > 1.0:
                 raw_score += 0.5
                 evidence.append(f"Normal volume ({volume_ratio:.1f}x average)")
-            elif volume_ratio > 2.0 and change_pct < 0:
-                evidence.append(f"Volume surge ({volume_ratio:.1f}x) on down day — potential distribution")
             else:
                 evidence.append(f"Below-average volume ({volume_ratio:.1f}x) — weak conviction")
         else:

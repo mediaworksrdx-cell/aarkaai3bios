@@ -106,10 +106,12 @@ OAUTH_REDIRECT_BASE_URL = os.getenv("AARKAAI_OAUTH_REDIRECT_URL", BASE_URL)
 
 # Routes that don't require API key authentication (or JWT)
 PUBLIC_ROUTES = {
-    "/", "/health", "/docs", "/openapi.json", "/redoc",
+    "/", "/health", "/health/live", "/health/ready", "/docs", "/openapi.json", "/redoc",
     "/auth/register", "/auth/login", "/auth/visitor-token",
+    "/auth/refresh", "/auth/logout",
     "/auth/github/login", "/auth/github/callback",
     "/auth/google/login", "/auth/google/callback", "/auth/google/verify", "/auth/google",
+    "/aarkaai/oauthcallback",
 }
 
 # ─── CORS ─────────────────────────────────────────────────────────────────────

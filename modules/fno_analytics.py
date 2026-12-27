@@ -23,27 +23,31 @@ logger = logging.getLogger(__name__)
 
 def black_scholes_price(spot: float, strike: float, time_to_expiry: float, risk_free_rate: float, volatility: float, option_type: str = "call") -> float:
     """Black-Scholes option price. time_to_expiry in years."""
+    ot = option_type.lower()
+    if ot not in ("call", "put"):
+        raise ValueError("option_type must be 'call' or 'put'")
     if time_to_expiry <= 0 or volatility <= 0:
-        return max(0.0, spot - strike) if option_type == "call" else max(0.0, strike - spot)
+        return max(0.0, spot - strike) if ot == "call" else max(0.0, strike - spot)
 
     d1 = (np.log(spot / strike) + (risk_free_rate + 0.5 * volatility ** 2) * time_to_expiry) / (volatility * np.sqrt(time_to_expiry))
     d2 = d1 - volatility * np.sqrt(time_to_expiry)
 
-    if option_type.lower() == "call":
+    if ot == "call":
         price = spot * norm.cdf(d1) - strike * np.exp(-risk_free_rate * time_to_expiry) * norm.cdf(d2)
-    elif option_type.lower() == "put":
-        price = strike * np.exp(-risk_free_rate * time_to_expiry) * norm.cdf(-d2) - spot * norm.cdf(-d1)
     else:
-        raise ValueError("option_type must be 'call' or 'put'")
+        price = strike * np.exp(-risk_free_rate * time_to_expiry) * norm.cdf(-d2) - spot * norm.cdf(-d1)
 
     return float(max(0.0, price))
 
 def compute_greeks(spot: float, strike: float, time_to_expiry: float, risk_free_rate: float, volatility: float, option_type: str = "call") -> dict:
     """Full Greeks: delta, gamma, theta, vega, rho.
     All properly annualized. Handle edge cases (expiry=0, vol=0)."""
+    ot = option_type.lower()
+    if ot not in ("call", "put"):
+        raise ValueError("option_type must be 'call' or 'put'")
     if time_to_expiry <= 0 or volatility <= 0:
         return {
-            "delta": 1.0 if option_type == "call" and spot > strike else (-1.0 if option_type == "put" and spot < strike else 0.0),
+            "delta": 1.0 if ot == "call" and spot > strike else (-1.0 if ot == "put" and spot < strike else 0.0),
             "gamma": 0.0,
             "theta": 0.0,
             "vega": 0.0,
@@ -62,18 +66,16 @@ def compute_greeks(spot: float, strike: float, time_to_expiry: float, risk_free_
     gamma = pdf_d1 / (spot * volatility * np.sqrt(time_to_expiry))
     vega = spot * pdf_d1 * np.sqrt(time_to_expiry) / 100.0  # Per 1% vol
 
-    if option_type.lower() == "call":
+    if ot == "call":
         delta = cdf_d1
         theta = (- (spot * pdf_d1 * volatility) / (2 * np.sqrt(time_to_expiry)) 
                  - risk_free_rate * strike * np.exp(-risk_free_rate * time_to_expiry) * cdf_d2) / 365.0
         rho = strike * time_to_expiry * np.exp(-risk_free_rate * time_to_expiry) * cdf_d2 / 100.0
-    elif option_type.lower() == "put":
+    else:
         delta = cdf_d1 - 1
         theta = (- (spot * pdf_d1 * volatility) / (2 * np.sqrt(time_to_expiry)) 
                  + risk_free_rate * strike * np.exp(-risk_free_rate * time_to_expiry) * cdf_neg_d2) / 365.0
         rho = -strike * time_to_expiry * np.exp(-risk_free_rate * time_to_expiry) * cdf_neg_d2 / 100.0
-    else:
-        raise ValueError("option_type must be 'call' or 'put'")
 
     return {
         "delta": float(delta),
@@ -112,17 +114,17 @@ def compute_max_pain(options_chain: dict) -> dict:
     """Max Pain calculation from options chain data.
     options_chain: {strike: {call_oi: int, put_oi: int}}
     Returns max_pain_strike, total_pain_at_max_pain, pain_distribution."""
-    pain_dist = {}
-    strikes = sorted([float(k) for k in options_chain.keys()])
-    
-    if not strikes:
+    if not options_chain:
         return {"max_pain_strike": 0.0, "total_pain_at_max_pain": 0.0, "pain_distribution": {}}
+    norm_chain = {float(k): v for k, v in options_chain.items()}
+    pain_dist = {}
+    strikes = sorted(norm_chain.keys())
         
     for current_strike in strikes:
         total_pain = 0.0
         for strike in strikes:
-            call_oi = options_chain[strike].get("call_oi", 0)
-            put_oi = options_chain[strike].get("put_oi", 0)
+            call_oi = norm_chain[strike].get("call_oi", 0) or 0
+            put_oi = norm_chain[strike].get("put_oi", 0) or 0
             
             # Call sellers lose if current_strike > strike
             if current_strike > strike:

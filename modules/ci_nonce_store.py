@@ -53,7 +53,8 @@ class CINonceStore:
         return conn
 
     def _init_db(self):
-        with self._get_connection() as conn:
+        conn = self._get_connection()
+        try:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS consumed_nonces (
                     nonce TEXT NOT NULL,
@@ -63,6 +64,9 @@ class CINonceStore:
                 );
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_consumed_at ON consumed_nonces(consumed_at);")
+            conn.commit()
+        finally:
+            conn.close()
 
     def consume_nonce(self, nonce: str, commit_sha: str, now: Optional[float] = None) -> bool:
         """

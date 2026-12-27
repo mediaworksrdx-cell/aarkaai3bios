@@ -5,6 +5,7 @@ Thin adapter over ``modules.finance_calc``. Every argument is required unless
 the underlying formula marks it optional; missing inputs return an explicit
 error instead of being silently replaced by defaults.
 """
+from datetime import date, datetime
 import inspect
 import json
 import logging
@@ -42,7 +43,22 @@ class FinancialCalculatorTool(Tool):
         if action not in finance_calc.CALCULATORS:
             return f"Error: unknown action {action!r}. Available: {sorted(finance_calc.CALCULATORS)}"
         fn = finance_calc.CALCULATORS[action]
-        kwargs = {k: v for k, v in params.items() if k != "action"}
+        kwargs = {k: v for k, v in params.items() if k != "action" and not k.startswith("_")}
+        if action == "xirr" and isinstance(kwargs.get("dates"), (list, tuple)):
+            parsed_dates = []
+            for d in kwargs["dates"]:
+                if isinstance(d, date) and not isinstance(d, datetime):
+                    parsed_dates.append(d)
+                elif isinstance(d, datetime):
+                    parsed_dates.append(d.date())
+                elif isinstance(d, str):
+                    try:
+                        parsed_dates.append(date.fromisoformat(d.strip()[:10]))
+                    except ValueError:
+                        return f"Error: invalid ISO date {d!r} in 'dates' (expected YYYY-MM-DD)"
+                else:
+                    return f"Error: invalid date value {d!r} in 'dates'"
+            kwargs["dates"] = parsed_dates
         sig = inspect.signature(fn)
         accepts_var_kw = any(p.kind == p.VAR_KEYWORD for p in sig.parameters.values())
         missing = [p.name for p in sig.parameters.values()

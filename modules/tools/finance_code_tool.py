@@ -22,12 +22,20 @@ BLOCKED_IMPORTS: Set[str] = {
     "ctypes", "importlib", "code", "codeop", "compileall",
     "http", "urllib", "requests", "aiohttp", "httpx",
     "pickle", "shelve", "marshal",
+    "pathlib", "io", "builtins", "tempfile", "glob",
+    "inspect", "gc", "runpy", "multiprocessing", "threading",
+    "ftplib", "smtplib", "webbrowser", "pkgutil", "zipimport",
+    "pdb", "bdb", "sysconfig",
 }
 
 BLOCKED_BUILTINS: Set[str] = {
     "exec", "eval", "compile", "__import__", "open",
     "breakpoint", "exit", "quit", "globals", "locals",
     "getattr", "setattr", "delattr",
+}
+
+BLOCKED_NAMES: Set[str] = {
+    "__builtins__", "__import__", "__loader__", "__spec__", "__subclasses__",
 }
 
 
@@ -49,6 +57,16 @@ class _SafetyVisitor(ast.NodeVisitor):
             top_module = node.module.split(".")[0]
             if top_module in BLOCKED_IMPORTS:
                 self.violations.append(f"Blocked import: 'from {node.module}'")
+        self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name):
+        if node.id in BLOCKED_NAMES:
+            self.violations.append(f"Blocked name reference: '{node.id}'")
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node: ast.Attribute):
+        if node.attr.startswith("__") and node.attr.endswith("__"):
+            self.violations.append(f"Blocked dunder attribute access: '.{node.attr}'")
         self.generic_visit(node)
     
     def visit_Call(self, node: ast.Call):

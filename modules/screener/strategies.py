@@ -13,6 +13,19 @@ def safe_float(val, default=0.0):
     except (ValueError, TypeError):
         return default
 
+
+def _get_price(indicators: dict) -> float:
+    raw = indicators.get("price")
+    if raw is None:
+        raw = indicators.get("current_price")
+    return safe_float(raw)
+
+
+def _pattern_name(p) -> str:
+    if isinstance(p, dict):
+        return str(p.get("pattern") or p.get("type") or "").lower()
+    return str(p).lower()
+
 class GoldenCrossMomentum:
     name = "golden_cross_momentum"
     display_name = "Golden Cross Momentum"
@@ -72,7 +85,7 @@ class BreakoutVolumeSurge:
         score = 0.0
         evidence = []
         
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         bb_upper = safe_float(indicators.get("bb_upper"))
         vol_ratio = safe_float(indicators.get("volume_ratio"))
         rsi = safe_float(indicators.get("rsi"))
@@ -123,7 +136,7 @@ class EarningsMomentum:
         eps = safe_float(fundamentals.get("eps"))
         pe = safe_float(fundamentals.get("pe"))
         roe = safe_float(fundamentals.get("roe"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         ema50 = safe_float(indicators.get("ema50"))
         macd_cross = indicators.get("macd_crossover")
 
@@ -171,7 +184,7 @@ class SupertrendBuy:
         st_dir = safe_float(indicators.get("supertrend_direction"))
         rsi = safe_float(indicators.get("rsi"))
         adx = safe_float(indicators.get("adx"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         ema20 = safe_float(indicators.get("ema20"))
         vol_ratio = safe_float(indicators.get("volume_ratio"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
@@ -225,7 +238,7 @@ class AccumulationBreakout:
         ema50 = safe_float(indicators.get("ema50"))
         ema200 = safe_float(indicators.get("ema200"))
         vol_ratio = safe_float(indicators.get("volume_ratio"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         rsi = safe_float(indicators.get("rsi"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
 
@@ -318,7 +331,7 @@ class BreakdownVolumeSurge:
         score = 0.0
         evidence = []
         
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         bb_lower = safe_float(indicators.get("bb_lower"))
         vol_ratio = safe_float(indicators.get("volume_ratio"))
         rsi = safe_float(indicators.get("rsi"))
@@ -369,7 +382,7 @@ class EarningsDeterioration:
         eps = safe_float(fundamentals.get("eps"), default=1.0) # assume positive if unknown to avoid false flags
         pe = safe_float(fundamentals.get("pe"), default=15.0)
         roe = safe_float(fundamentals.get("roe"), default=0.15)
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         ema50 = safe_float(indicators.get("ema50"))
         macd_cross = indicators.get("macd_crossover")
         macd_hist = safe_float(indicators.get("macd_histogram"))
@@ -419,7 +432,7 @@ class SupertrendSell:
         st_dir = safe_float(indicators.get("supertrend_direction"))
         rsi = safe_float(indicators.get("rsi"))
         adx = safe_float(indicators.get("adx"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         ema20 = safe_float(indicators.get("ema20"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
         vol_ratio = safe_float(indicators.get("volume_ratio"))
@@ -473,7 +486,7 @@ class DistributionBreakdown:
         ema50 = safe_float(indicators.get("ema50"))
         ema200 = safe_float(indicators.get("ema200"))
         rsi = safe_float(indicators.get("rsi"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         vol_ratio = safe_float(indicators.get("volume_ratio"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
 
@@ -523,7 +536,7 @@ class RangeBoundMeanReversion:
         rsi = safe_float(indicators.get("rsi"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
         atr = safe_float(indicators.get("atr"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
 
         if 0.3 <= bb_pos <= 0.7:
             score += 3.0
@@ -567,7 +580,7 @@ class FairValueZone:
         evidence = []
         
         pe = safe_float(fundamentals.get("pe"), default=0.0)
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         ema50 = safe_float(indicators.get("ema50"))
         ema200 = safe_float(indicators.get("ema200"))
         atr = safe_float(indicators.get("atr"))
@@ -619,7 +632,7 @@ class LowVolatilityDividend:
         evidence = []
         
         atr = safe_float(indicators.get("atr"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         div_yield = safe_float(fundamentals.get("dividend_yield"))
         rsi = safe_float(indicators.get("rsi"))
         ema200 = safe_float(indicators.get("ema200"))
@@ -668,7 +681,7 @@ class ConsolidationSqueeze:
         
         bb_upper = safe_float(indicators.get("bb_upper"))
         bb_lower = safe_float(indicators.get("bb_lower"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         vol_ratio = safe_float(indicators.get("volume_ratio"))
         adx = safe_float(indicators.get("adx"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
@@ -721,7 +734,7 @@ class SectorRelativeStability:
         rsi = safe_float(indicators.get("rsi"))
         mcap = safe_float(fundamentals.get("market_cap"))
         atr = safe_float(indicators.get("atr"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
 
         if 0 < beta < 0.8 and "beta" in fundamentals and fundamentals["beta"] is not None:
             score += 3.0
@@ -767,7 +780,7 @@ class BullishRSIDivergence:
         rsi = safe_float(indicators.get("rsi"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
         vol_ratio = safe_float(indicators.get("volume_ratio"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         bb_lower = safe_float(indicators.get("bb_lower"))
         ema200 = safe_float(indicators.get("ema200"))
         patterns = indicators.get("patterns", [])
@@ -789,10 +802,10 @@ class BullishRSIDivergence:
             evidence.append("Price at support (+2)")
             
         if patterns:
-            bullish_patterns = [p for p in patterns if "bullish" in p.get("type", "").lower() or "hammer" in p.get("type", "").lower()]
+            bullish_patterns = [_pattern_name(p) for p in patterns if "bullish" in _pattern_name(p) or "hammer" in _pattern_name(p)]
             if bullish_patterns:
                 score += 1.0
-                evidence.append(f"Candlestick pattern: {bullish_patterns[0].get('type')} (+1)")
+                evidence.append(f"Candlestick pattern: {bullish_patterns[0]} (+1)")
             
         score = min(10.0, score)
         return StrategyResult(
@@ -817,7 +830,7 @@ class BearishRSIDivergence:
         
         rsi = safe_float(indicators.get("rsi"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         bb_upper = safe_float(indicators.get("bb_upper"))
         vol_ratio = safe_float(indicators.get("volume_ratio"))
         patterns = indicators.get("patterns", [])
@@ -839,10 +852,10 @@ class BearishRSIDivergence:
             evidence.append("Volume divergence (+2)")
             
         if patterns:
-            bearish_patterns = [p for p in patterns if "bearish" in p.get("type", "").lower() or "star" in p.get("type", "").lower()]
+            bearish_patterns = [_pattern_name(p) for p in patterns if "bearish" in _pattern_name(p) or "star" in _pattern_name(p)]
             if bearish_patterns:
                 score += 1.0
-                evidence.append(f"Bearish candle pattern: {bearish_patterns[0].get('type')} (+1)")
+                evidence.append(f"Bearish candle pattern: {bearish_patterns[0]} (+1)")
             
         score = min(10.0, score)
         return StrategyResult(
@@ -868,18 +881,18 @@ class HammerEngulfingReversal:
         patterns = indicators.get("patterns", [])
         rsi = safe_float(indicators.get("rsi"))
         vol_ratio = safe_float(indicators.get("volume_ratio"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         bb_lower = safe_float(indicators.get("bb_lower"))
         ema200 = safe_float(indicators.get("ema200"))
         macd_hist = safe_float(indicators.get("macd_histogram"))
 
         has_pattern = False
         if patterns:
-            target_patterns = [p for p in patterns if p.get("type", "").lower() in ["hammer", "bullish_engulfing"]]
+            target_patterns = [_pattern_name(p) for p in patterns if _pattern_name(p) in ["hammer", "bullish_engulfing"]]
             if target_patterns:
                 has_pattern = True
                 score += 3.0
-                evidence.append(f"Pattern detected: {target_patterns[0].get('type')} (+3)")
+                evidence.append(f"Pattern detected: {target_patterns[0]} (+3)")
                 
         if 0 < rsi < 35:
             score += 3.0
@@ -919,7 +932,7 @@ class OverboughtReversal:
         evidence = []
         
         rsi = safe_float(indicators.get("rsi"))
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         bb_upper = safe_float(indicators.get("bb_upper"))
         macd_cross = indicators.get("macd_crossover")
         macd_hist = safe_float(indicators.get("macd_histogram"))
@@ -939,10 +952,10 @@ class OverboughtReversal:
             evidence.append("MACD weakening (+2)")
             
         if patterns:
-            bearish_patterns = [p for p in patterns if p.get("type", "").lower() in ["bearish_engulfing", "shooting_star"]]
+            bearish_patterns = [_pattern_name(p) for p in patterns if _pattern_name(p) in ["bearish_engulfing", "shooting_star"]]
             if bearish_patterns:
                 score += 2.0
-                evidence.append(f"Pattern detected: {bearish_patterns[0].get('type')} (+2)")
+                evidence.append(f"Pattern detected: {bearish_patterns[0]} (+2)")
                 
         if vol_ratio > 1.5:
             score += 1.0
@@ -969,7 +982,7 @@ class VWAPReclaimReversal:
         score = 0.0
         evidence = []
         
-        price = safe_float(indicators.get("price"))
+        price = _get_price(indicators)
         vwap = safe_float(indicators.get("vwap"))
         rsi = safe_float(indicators.get("rsi"))
         st_dir = safe_float(indicators.get("supertrend_direction"))

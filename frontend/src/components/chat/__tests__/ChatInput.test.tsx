@@ -106,7 +106,7 @@ describe('ChatInput Command & Intent Permission Flow - Multi-Asset & Regimes', (
     });
   });
 
-  it('Case 3: Intercepts quantitative finance strategy selection for NIFTY, displays strategy cards, and triggers chosen strategy on approve', async () => {
+  it('Case 3: Sends NIFTY options strategy query directly to backend without fabricated client-side popup', () => {
     const onSend = vi.fn();
     render(
       <ChatInput
@@ -122,26 +122,11 @@ describe('ChatInput Command & Intent Permission Flow - Multi-Asset & Regimes', (
     fireEvent.change(textarea, { target: { value: prompt } });
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
 
-    expect(onSend).not.toHaveBeenCalled();
-
-    const drawer = screen.getByTestId('floating-approval-drawer');
-    expect(drawer).toBeInTheDocument();
-    expect(within(drawer).getByText('Aarka Engine · Autonomous Execution')).toBeInTheDocument();
-    expect(within(drawer).getByText('Delta-Neutral Volatility Engine')).toBeInTheDocument();
-    expect(within(drawer).getByText('Bull Call Algorithmic Ladder')).toBeInTheDocument();
-    expect(within(drawer).getByText('★ RECOMMENDED')).toBeInTheDocument();
-
-    const approveBtn = within(drawer).getByRole('button', { name: /Approve/i });
-    fireEvent.click(approveBtn);
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledWith(
-        expect.stringContaining('Execute Delta-Neutral Volatility Engine for NIFTY')
-      );
-    });
+    expect(screen.queryByTestId('floating-approval-drawer')).not.toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledWith(prompt);
   });
 
-  it('Case 4: Selecting a different candidate card triggers that specific strategy execution', async () => {
+  it('Case 4: Sends Commodity strategy query directly to backend without client-side popup', () => {
     const onSend = vi.fn();
     render(
       <ChatInput
@@ -153,30 +138,15 @@ describe('ChatInput Command & Intent Permission Flow - Multi-Asset & Regimes', (
     );
 
     const textarea = screen.getByPlaceholderText(/Ask Aarka anything/i);
-    fireEvent.change(textarea, { target: { value: 'Screen top bullish options strategies for NIFTY' } });
+    const prompt = 'Suggest a reversal trading strategy for Gold';
+    fireEvent.change(textarea, { target: { value: prompt } });
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
 
-    const drawer = screen.getByTestId('floating-approval-drawer');
-    expect(drawer).toBeInTheDocument();
-
-    // Click the second candidate card
-    const card2 = within(drawer).getByText('Bull Call Algorithmic Ladder');
-    fireEvent.click(card2);
-
-    // Option 1 dynamically reflects the selected strategy
-    expect(within(drawer).getByText(/Execute Strategy \(Bull Call Algorithmic Ladder\)/i)).toBeInTheDocument();
-
-    const approveBtn = within(drawer).getByRole('button', { name: /Approve/i });
-    fireEvent.click(approveBtn);
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledWith(
-        expect.stringContaining('Execute Bull Call Algorithmic Ladder for NIFTY')
-      );
-    });
+    expect(screen.queryByTestId('floating-approval-drawer')).not.toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledWith(prompt);
   });
 
-  it('Case 5: Multi-Asset Commodity Interception -> Gold Reversal popup and execution', async () => {
+  it('Case 5: Sends Crypto strategy query directly to backend without client-side popup', () => {
     const onSend = vi.fn();
     render(
       <ChatInput
@@ -188,51 +158,12 @@ describe('ChatInput Command & Intent Permission Flow - Multi-Asset & Regimes', (
     );
 
     const textarea = screen.getByPlaceholderText(/Ask Aarka anything/i);
-    fireEvent.change(textarea, { target: { value: 'Suggest a reversal trading strategy for Gold' } });
+    const prompt = 'What neutral strategy should I use for Bitcoin?';
+    fireEvent.change(textarea, { target: { value: prompt } });
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
 
-    const drawer = screen.getByTestId('floating-approval-drawer');
-    expect(drawer).toBeInTheDocument();
-    expect(within(drawer).getByText(/Select REVERSAL Strategy for Gold \(Commodity\)/i)).toBeInTheDocument();
-
-    const approveBtn = within(drawer).getByRole('button', { name: /Approve/i });
-    fireEvent.click(approveBtn);
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledWith(
-        expect.stringContaining('for GOLD (Commodity)')
-      );
-    });
-  });
-
-  it('Case 6: Multi-Asset Crypto Interception -> Bitcoin Neutral Grid popup and execution', async () => {
-    const onSend = vi.fn();
-    render(
-      <ChatInput
-        onSend={onSend}
-        isStreaming={false}
-        selectedModel="aarka-2.0"
-        onModelChange={vi.fn()}
-      />
-    );
-
-    const textarea = screen.getByPlaceholderText(/Ask Aarka anything/i);
-    fireEvent.change(textarea, { target: { value: 'What neutral strategy should I use for Bitcoin?' } });
-    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
-
-    const drawer = screen.getByTestId('floating-approval-drawer');
-    expect(drawer).toBeInTheDocument();
-    expect(within(drawer).getByText(/Select NEUTRAL Strategy for Bitcoin \(Crypto\)/i)).toBeInTheDocument();
-    expect(within(drawer).getByText('BTC Range-Bound Channel Oscillation')).toBeInTheDocument();
-
-    const approveBtn = within(drawer).getByRole('button', { name: /Approve/i });
-    fireEvent.click(approveBtn);
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledWith(
-        expect.stringContaining('Execute BTC Range-Bound Channel Oscillation for BTC (Crypto)')
-      );
-    });
+    expect(screen.queryByTestId('floating-approval-drawer')).not.toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledWith(prompt);
   });
 
   it('Case 7: Claude engine persona test for db_backup.py with amber badge and Claude tailored options', async () => {
@@ -294,17 +225,8 @@ describe('ChatInput Command & Intent Permission Flow - Multi-Asset & Regimes', (
   });
 });
 
-describe('ChatInput Attach & Microphone Features', () => {
-  beforeEach(() => {
-    if (!global.URL.createObjectURL) {
-      global.URL.createObjectURL = vi.fn(() => 'blob:http://localhost/mock-preview');
-    }
-    if (!global.URL.revokeObjectURL) {
-      global.URL.revokeObjectURL = vi.fn();
-    }
-  });
-
-  it('renders the "+" attach button and microphone button with correct accessibility titles', () => {
+describe('ChatInput Toolbar & Microphone Features', () => {
+  it('renders the microphone button with correct accessibility title', () => {
     render(
       <ChatInput
         onSend={vi.fn()}
@@ -313,57 +235,13 @@ describe('ChatInput Attach & Microphone Features', () => {
         onModelChange={vi.fn()}
       />
     );
-
-    const attachBtn = screen.getByTestId('attach-files-button');
-    expect(attachBtn).toBeInTheDocument();
-    expect(attachBtn).toHaveAttribute('title', 'Attach photos or files (+)');
 
     const micBtn = screen.getByTestId('microphone-button');
     expect(micBtn).toBeInTheDocument();
     expect(micBtn).toHaveAttribute('title', 'Voice input (Microphone)');
   });
 
-  it('attaches a text file and an image, renders preview chips, and allows removing a chip', async () => {
-    const revokeSpy = vi.spyOn(global.URL, 'revokeObjectURL');
-
-    render(
-      <ChatInput
-        onSend={vi.fn()}
-        isStreaming={false}
-        selectedModel="aarka-2.0"
-        onModelChange={vi.fn()}
-      />
-    );
-
-    const fileInput = screen.getByTestId('chat-file-input') as HTMLInputElement;
-
-    const scriptFile = new File(['print("hello aarka")'], 'script.py', { type: 'text/x-python' });
-    const imageFile = new File(['image-bytes'], 'chart.png', { type: 'image/png' });
-
-    fireEvent.change(fileInput, {
-      target: { files: [scriptFile, imageFile] },
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('attached-files-container')).toBeInTheDocument();
-      expect(screen.getByText('script.py')).toBeInTheDocument();
-      expect(screen.getByText('chart.png')).toBeInTheDocument();
-    });
-
-    // Find remove button for script.py
-    const removeButtons = screen.getAllByTitle('Remove attachment');
-    expect(removeButtons.length).toBe(2);
-
-    // Remove the first file (script.py)
-    fireEvent.click(removeButtons[0]);
-
-    await waitFor(() => {
-      expect(screen.queryByText('script.py')).not.toBeInTheDocument();
-      expect(screen.getByText('chart.png')).toBeInTheDocument();
-    });
-  });
-
-  it('submits message with attached files formatted properly', async () => {
+  it('submits typed message when send button is clicked and clears textarea', () => {
     const onSend = vi.fn();
     render(
       <ChatInput
@@ -374,33 +252,15 @@ describe('ChatInput Attach & Microphone Features', () => {
       />
     );
 
-    const fileInput = screen.getByTestId('chat-file-input') as HTMLInputElement;
-    const testFile = new File(['def calculate_yield(): return 0.08'], 'yield.py', { type: 'text/plain' });
-
-    fireEvent.change(fileInput, {
-      target: { files: [testFile] },
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText('yield.py')).toBeInTheDocument();
-    });
-
-    const textarea = screen.getByPlaceholderText(/Ask Aarka anything/i);
+    const textarea = screen.getByPlaceholderText(/Ask Aarka anything/i) as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'Review this code' } });
 
     const sendBtn = screen.getByTitle(/Send message/i);
     fireEvent.click(sendBtn);
 
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledTimes(1);
-      const sentPayload = onSend.mock.calls[0][0];
-      expect(sentPayload).toContain('[Attached File: yield.py');
-      expect(sentPayload).toContain('def calculate_yield(): return 0.08');
-      expect(sentPayload).toContain('Review this code');
-    });
-
-    // Attachment chips should be cleared after sending
-    expect(screen.queryByTestId('attached-files-container')).not.toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith('Review this code');
+    expect(textarea.value).toBe('');
   });
 
   it('toggles microphone recording state when Web Speech API is present', () => {

@@ -94,6 +94,24 @@ class SparcSwarmCoordinator:
                 error="Invalid task_id: task_id cannot be empty."
             )
 
+        # Validate all target_files against HardenedCapabilityGateway before any snapshot/mutation
+        validated_files: List[str] = []
+        for fpath in files:
+            try:
+                canonical = self.capability_gateway.resolve_canonical_path(fpath)
+                validated_files.append(canonical)
+            except (PermissionError, ValueError) as sec_err:
+                return SparcPipelineResult(
+                    task_id=task_id,
+                    status="FAILED",
+                    final_score=0.0,
+                    stages=[],
+                    modified_files=[],
+                    duration_seconds=round(time.time() - start_time, 4),
+                    error=f"Security containment violation for target file '{fpath}': {sec_err}",
+                )
+        files = validated_files
+
         # 0. Begin Transactional Snapshot before any potential mutation
         self.snapshot_manager.begin_transaction(task_id, files)
 
@@ -334,18 +352,29 @@ class SparcSwarmCoordinator:
                     except SyntaxError as se:
                         syntax_errors.append(f"{fpath}:{se.lineno}: {se.msg}")
 
-        # Check existing target files on disk
+        # Check existing target files on disk (strictly within capability gateway boundary)
         if target_files:
             for fpath in target_files:
-                if fpath.endswith(".py") and os.path.exists(fpath):
+                try:
+                    canonical_fpath = self.capability_gateway.resolve_canonical_path(fpath)
+                except (PermissionError, ValueError) as sec_err:
+                    return StageResult(
+                        stage_name="Architecture",
+                        passed=False,
+                        state=StageState.FAIL,
+                        score=0.0,
+                        details=f"Architecture FAILED: Capability gateway blocked '{fpath}': {sec_err}",
+                        blockers=[str(sec_err)],
+                    )
+                if canonical_fpath.endswith(".py") and os.path.exists(canonical_fpath):
                     modules_analyzed += 1
                     try:
-                        with open(fpath, "r", encoding="utf-8") as f:
-                            tree = ast.parse(f.read(), filename=fpath)
+                        with open(canonical_fpath, "r", encoding="utf-8") as f:
+                            tree = ast.parse(f.read(), filename=canonical_fpath)
                         decls = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign))]
                         total_declarations += len(decls)
                     except SyntaxError as se:
-                        syntax_errors.append(f"{fpath}:{se.lineno}: {se.msg}")
+                        syntax_errors.append(f"{canonical_fpath}:{se.lineno}: {se.msg}")
 
         if syntax_errors:
             return StageResult(
@@ -393,18 +422,76 @@ class SparcSwarmCoordinator:
         target_files: List[str],
         content_map: Optional[Dict[str, str]]
     ) -> StageResult:
-        """Validates TDD test requirements: Executes real tests in an isolated child process. Zero in-process exec."""
+        """Validates TDD test requirements: Enforces capability containment and AST security policy before isolated execution."""
         import tempfile
         import subprocess
+        from modules.security_policy import validate_python_ast
 
         # Check if test code provided in content_map or test files in target_files
         test_modules: Dict[str, str] = {}
         if content_map:
             for k, v in content_map.items():
+                # Enforce centralized Python AST security policy on ALL supplied code before execution
+                is_safe, reason = validate_python_ast(v)
+                if not is_safe:
+                    return StageResult(
+                        stage_name="Refinement",
+                        passed=False,
+                        state=StageState.FAIL,
+                        score=0.0,
+                        details=f"Refinement FAILED: Security AST policy violation in '{k}': {reason}",
+                        blockers=[f"AST policy violation in {k}: {reason}"],
+                    )
                 if "test" in k.lower():
                     test_modules[k] = v
 
-        test_files_on_disk = [f for f in target_files if "test" in os.path.basename(f).lower() and os.path.exists(f)]
+        test_files_on_disk: List[str] = []
+        for f in target_files:
+            if "test" in os.path.basename(f).lower() and os.path.exists(f):
+                try:
+                    canonical_tf = self.capability_gateway.resolve_canonical_path(f)
+                except (PermissionError, ValueError) as sec_err:
+                    return StageResult(
+                        stage_name="Refinement",
+                        passed=False,
+                        state=StageState.FAIL,
+                        score=0.0,
+                        details=f"Refinement FAILED: Capability gateway blocked test file '{f}': {sec_err}",
+                        blockers=[str(sec_err)],
+                    )
+                try:
+                    with open(canonical_tf, "r", encoding="utf-8") as tf_fh:
+                        tf_code = tf_fh.read()
+                    is_safe, reason = validate_python_ast(tf_code)
+                    if not is_safe:
+                        return StageResult(
+                            stage_name="Refinement",
+                            passed=False,
+                            state=StageState.FAIL,
+                            score=0.0,
+                            details=f"Refinement FAILED: Security AST policy violation in '{canonical_tf}': {reason}",
+                            blockers=[f"AST policy violation in {canonical_tf}: {reason}"],
+                        )
+                except Exception as read_err:
+                    return StageResult(
+                        stage_name="Refinement",
+                        passed=False,
+                        state=StageState.FAIL,
+                        score=0.0,
+                        details=f"Refinement FAILED: Unable to validate test file '{canonical_tf}': {read_err}",
+                        blockers=[str(read_err)],
+                    )
+                test_files_on_disk.append(canonical_tf)
+
+        # Minimal sanitized environment (strip host secrets/API keys)
+        sanitized_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONUNBUFFERED": "1",
+        }
+        if os.name == "nt":
+            for win_key in ("SYSTEMROOT", "TEMP", "TMP"):
+                if win_key in os.environ:
+                    sanitized_env[win_key] = os.environ[win_key]
 
         # 1. If test code provided in content_map, execute in an isolated temporary sandbox process
         if test_modules:
@@ -453,6 +540,7 @@ sys.exit(0 if result.wasSuccessful() else 1)
                     proc = subprocess.run(
                         [sys.executable, runner_path],
                         cwd=temp_dir,
+                        env=sanitized_env,
                         capture_output=True,
                         text=True,
                         timeout=30.0,
@@ -531,8 +619,8 @@ sys.exit(0 if result.wasSuccessful() else 1)
         # 2. If test files on disk, execute via isolated subprocess runner
         elif test_files_on_disk:
             test_dir = os.path.abspath(os.path.dirname(test_files_on_disk[0]))
-            sub_env = os.environ.copy()
-            sub_env["PYTHONPATH"] = f"{test_dir}{os.pathsep}{sub_env.get('PYTHONPATH', '')}"
+            sub_env = dict(sanitized_env)
+            sub_env["PYTHONPATH"] = test_dir
             test_basenames = [os.path.basename(f) for f in test_files_on_disk]
             try:
                 proc = subprocess.run(

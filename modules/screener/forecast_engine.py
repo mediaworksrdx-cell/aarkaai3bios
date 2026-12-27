@@ -108,20 +108,22 @@ class ForecastEngine:
         base_move = price * trend_bias * 0.05  # 5% scaled by trend bias
         base_target = price + base_move
 
-        # Bull case: trend + ATR expansion
+        # Bull case: trend + ATR expansion (always >= base_target and > price)
         bull_target = price + abs(base_move) + projected_range
         if bb_upper and bull_target < bb_upper:
             bull_target = max(bull_target, bb_upper)
-        if high_52w and bull_target > high_52w * 1.1:
-            bull_target = high_52w * 1.05  # Cap at 5% above 52w high
+        if high_52w and high_52w * 1.05 > price and bull_target > high_52w * 1.1:
+            bull_target = high_52w * 1.05  # Cap at 5% above 52w high when still above current price
+        bull_target = max(bull_target, base_target, price * 1.01)
 
-        # Bear case: counter-trend + ATR contraction
+        # Bear case: counter-trend + ATR contraction (always <= base_target and < price)
         bear_target = price - abs(base_move) - projected_range
         if bb_lower and bear_target > bb_lower:
             bear_target = min(bear_target, bb_lower)
-        if low_52w and bear_target < low_52w * 0.9:
-            bear_target = low_52w * 0.95  # Floor at 5% below 52w low
+        if low_52w and low_52w * 0.95 < price and bear_target < low_52w * 0.9:
+            bear_target = low_52w * 0.95  # Floor at 5% below 52w low when still below current price
         bear_target = max(bear_target, price * 0.5)  # Never forecast > 50% decline
+        bear_target = min(bear_target, base_target, price * 0.99)
 
         # ─── Confidence Calculation ──────────────────────────────────
         data_points = sum(1 for v in [ema20, ema50, ema200, rsi, bb_upper, bb_lower, high_52w] if v is not None)
@@ -211,10 +213,12 @@ class ForecastEngine:
         raw_score = 5.0
 
         if bull and bear:
-            upside = abs(bull.upside_pct)
-            downside = abs(bear.upside_pct)
+            upside = bull.upside_pct
+            downside = max(0.0, -bear.upside_pct)
 
-            if downside > 0:
+            if upside <= 0:
+                rr_ratio = 0.0
+            elif downside > 0:
                 rr_ratio = upside / downside
             else:
                 rr_ratio = upside if upside > 0 else 1.0

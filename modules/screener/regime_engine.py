@@ -49,7 +49,7 @@ class RegimeEngine:
         vol_signals = 0
 
         # EMA alignment
-        price = index_indicators.get("price")
+        price = index_indicators.get("price") or index_indicators.get("current_price")
         ema50 = index_indicators.get("ema50")
         ema200 = index_indicators.get("ema200")
         ema20 = index_indicators.get("ema20")
@@ -132,7 +132,7 @@ class RegimeEngine:
         evidence: list[str] = []
         raw_score = 5.0  # Start neutral
 
-        price = snapshot_indicators.get("price")
+        price = snapshot_indicators.get("price") or snapshot_indicators.get("current_price")
         ema50 = snapshot_indicators.get("ema50")
         ema200 = snapshot_indicators.get("ema200")
         rsi = snapshot_indicators.get("rsi")
@@ -180,12 +180,13 @@ class RegimeEngine:
         elif market_regime == MarketRegime.CRISIS:
             evidence.append("Market regime: CRISIS")
             # In crisis, reward anything holding above key support
-            if price and ema200 and price > ema200:
-                raw_score += 2.0
-                evidence.append("Holding above EMA200 during crisis — exceptional strength")
-            else:
-                raw_score -= 2.0
-                evidence.append("Below EMA200 during crisis — high risk")
+            if price and ema200:
+                if price > ema200:
+                    raw_score += 2.0
+                    evidence.append("Holding above EMA200 during crisis — exceptional strength")
+                else:
+                    raw_score -= 2.0
+                    evidence.append("Below EMA200 during crisis — high risk")
 
         else:
             evidence.append("Market regime: RANGE BOUND")

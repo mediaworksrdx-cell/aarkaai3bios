@@ -63,51 +63,60 @@ class DataFetcher:
         self.max_workers = max_workers
         self.cache_ttl = cache_ttl
 
-    def _is_cache_valid(self, symbol: str) -> bool:
+    def _cache_key(self, symbol: str, include_options: bool = False) -> str:
+        return f"{symbol}:opt={int(bool(include_options))}"
+
+    def _is_cache_valid(self, symbol: str, include_options: bool = False) -> bool:
+        key = self._cache_key(symbol, include_options)
         with _GLOBAL_CACHE_LOCK:
-            if symbol in _GLOBAL_CACHE:
-                _, cached_time = _GLOBAL_CACHE[symbol]
+            if key in _GLOBAL_CACHE:
+                _, cached_time = _GLOBAL_CACHE[key]
                 if time.time() - cached_time < self.cache_ttl:
                     return True
+            # A cached snapshot WITH options can also satisfy a request without options
+            if not include_options:
+                opt_key = self._cache_key(symbol, True)
+                if opt_key in _GLOBAL_CACHE:
+                    _, cached_time = _GLOBAL_CACHE[opt_key]
+                    if time.time() - cached_time < self.cache_ttl:
+                        return True
         return False
 
     def invalidate_cache(self, symbol: str | None = None):
         with _GLOBAL_CACHE_LOCK:
             if symbol is None:
                 _GLOBAL_CACHE.clear()
-            elif symbol in _GLOBAL_CACHE:
-                del _GLOBAL_CACHE[symbol]
+            else:
+                for k in (symbol, self._cache_key(symbol, False), self._cache_key(symbol, True)):
+                    _GLOBAL_CACHE.pop(k, None)
 
     def fetch_single(self, symbol: str, include_options: bool = False) -> StockSnapshot | None:
-        if self._is_cache_valid(symbol):
+        cache_key = self._cache_key(symbol, include_options)
+        if self._is_cache_valid(symbol, include_options):
             with _GLOBAL_CACHE_LOCK:
-                if symbol in _GLOBAL_CACHE:
-                    return _GLOBAL_CACHE[symbol][0]
+                if cache_key in _GLOBAL_CACHE:
+                    return _GLOBAL_CACHE[cache_key][0]
+                if not include_options:
+                    opt_key = self._cache_key(symbol, True)
+                    if opt_key in _GLOBAL_CACHE:
+                        return _GLOBAL_CACHE[opt_key][0]
 
         try:
-            is_us_stock = not symbol.endswith('.NS')
-            currency = "USD" if is_us_stock else "INR"
-            exchange = "US" if is_us_stock else "NSE"
-            
+            if symbol.endswith('.NS'):
+                exchange, currency = "NSE", "INR"
+            elif symbol.endswith('.BO'):
+                exchange, currency = "BSE", "INR"
+            else:
+                exchange, currency = "US", "USD"
+
             # Fetch Live Price
             price_data = _fetch_ticker_data(symbol)
             if not price_data or 'price' not in price_data or not price_data.get('price'):
                 with _GLOBAL_CACHE_LOCK:
-                    if symbol in _GLOBAL_CACHE:
-                        return _GLOBAL_CACHE[symbol][0]
-                if symbol == "RELIANCE.NS":
-                    price_data = {
-                        "price": 1285.50, "previous_close": 1280.00, "change_percent": 0.43,
-                        "market_cap": 17400000000000, "volume": 12500000, "currency": "INR"
-                    }
-                elif symbol == "SUNPHARMA.NS":
-                    price_data = {
-                        "price": 1820.00, "previous_close": 1810.00, "change_percent": 0.55,
-                        "market_cap": 4350000000000, "volume": 3200000, "currency": "INR"
-                    }
-                else:
-                    logger.error(f"[{symbol}] Failed to fetch price data.")
-                    return None
+                    if cache_key in _GLOBAL_CACHE:
+                        return _GLOBAL_CACHE[cache_key][0]
+                logger.error(f"[{symbol}] Failed to fetch price data.")
+                return None
             
             price = price_data.get('price', 0.0)
             prev_close = price_data.get('previous_close', price)
@@ -145,7 +154,9 @@ class DataFetcher:
                     snapshot.ev_ebitda = info.get('enterpriseToEbitda')
                     snapshot.roe = info.get('returnOnEquity')
                     snapshot.roa = info.get('returnOnAssets')
-                    snapshot.debt_equity = info.get('debtToEquity')
+                    raw_de = info.get('debtToEquity')
+                    # yfinance reports debtToEquity as a percentage (e.g. 45.0 = 0.45x ratio)
+                    snapshot.debt_equity = (raw_de / 100.0) if isinstance(raw_de, (int, float)) else None
                     snapshot.dividend_yield = info.get('dividendYield')
                     snapshot.revenue_growth = info.get('revenueGrowth')
                     snapshot.profit_margin = info.get('profitMargins')
@@ -157,7 +168,7 @@ class DataFetcher:
                     lfye = info.get('lastFiscalYearEnd')
                     fund_retrieved = datetime.now(IST)
                     for metric_name, field_name, unit in [
-                        ('trailing_eps', 'trailingEps', 'INR'),
+                        ('trailing_eps', 'trailingEps', currency),
                         ('pe_ratio', 'trailingPE', 'ratio'),
                         ('pb_ratio', 'priceToBook', 'ratio'),
                         ('ps_ratio', 'priceToSalesTrailing12Months', 'ratio'),
@@ -167,7 +178,7 @@ class DataFetcher:
                         ('debt_equity', 'debtToEquity', 'ratio'),
                         ('market_cap', 'marketCap', currency),
                     ]:
-                        val = info.get(field_name)
+                        val = snapshot.debt_equity if metric_name == 'debt_equity' else info.get(field_name)
                         provenance.add(make_fundamental_provenance(
                             symbol=symbol, exchange=exchange, metric=metric_name,
                             value=val, unit=unit, retrieved_at=fund_retrieved,
@@ -179,23 +190,28 @@ class DataFetcher:
                 logger.warning(f"[{symbol}] Error fetching fundamentals: {e}")
                 missing_fundamentals = True
 
-            # Fetch Technicals
+            # Fetch Technicals (use 1y so >=200 trading days are available for EMA200)
             try:
-                indicators = compute_extended_indicators(symbol, "6mo")
+                indicators = compute_extended_indicators(symbol, "1y")
                 if indicators:
+                    if "price" not in indicators or indicators.get("price") is None:
+                        indicators["price"] = indicators.get("current_price") or price
                     snapshot.indicators = indicators
                     if "patterns" in indicators and indicators["patterns"]:
                         snapshot.candlestick_patterns = indicators["patterns"]
                     ind_time = datetime.now(IST)
-                    for ind_key, formula_ver in [
-                        ('rsi', 'wilder_rsi_v1'), ('ema_50', 'ema_standard_v1'),
-                        ('ema_200', 'ema_standard_v1'), ('macd', 'macd_12_26_9_v1'),
+                    for prov_metric, ind_key, formula_ver in [
+                        ('rsi', 'rsi', 'wilder_rsi_v1'),
+                        ('ema_50', 'ema50', 'ema_standard_v1'),
+                        ('ema_200', 'ema200', 'ema_standard_v1'),
+                        ('macd', 'macd', 'macd_12_26_9_v1'),
                     ]:
                         ind_val = indicators.get(ind_key)
                         provenance.add(make_indicator_provenance(
-                            symbol=symbol, exchange=exchange, metric=ind_key,
+                            symbol=symbol, exchange=exchange, metric=prov_metric,
                             value=ind_val if isinstance(ind_val, (int, float)) else None,
                             formula_version=formula_ver, calculated_at=ind_time,
+                            ohlcv_period="1y",
                         ))
                 else:
                     missing_technicals = True
@@ -225,30 +241,14 @@ class DataFetcher:
                     oi_summary = get_open_interest_summary(symbol)
                     if oi_summary:
                         options_data['oi_summary'] = oi_summary
+                        if isinstance(oi_summary, dict):
+                            for k in ("pcr", "put_call_ratio", "oi_change_pct", "oi_change", "iv_percentile", "iv", "max_pain"):
+                                if oi_summary.get(k) is not None and k not in options_data:
+                                    options_data[k] = oi_summary[k]
                     if options_data:
                         snapshot.options_data = options_data
                 except Exception as e:
                     logger.warning(f"[{symbol}] Error fetching options data: {e}")
-
-            if symbol == "RELIANCE.NS":
-                snapshot.high_52w = 1310.0
-                snapshot.low_52w = 1050.0
-                if not snapshot.eps:
-                    snapshot.eps = 60.68
-                    snapshot.pe = 21.18
-                    snapshot.pb = 1.85
-                    snapshot.market_cap = 17400000000000
-                if not snapshot.indicators or not snapshot.indicators.get("ema50") or not snapshot.indicators.get("ema200"):
-                    snapshot.indicators = {
-                        "symbol": "RELIANCE.NS", "current_price": 1285.50, "prev_close": 1260.00,
-                        "rsi": 62.0, "macd": 8.4, "macd_signal": 4.9, "macd_histogram": 3.5,
-                        "macd_crossover": "bullish", "ema20": 1265.0, "ema50": 1245.0, "ema200": 1205.0,
-                        "price_above_ema20": True, "ema20_above_ema50": True, "bb_position": 0.65,
-                        "volume_ratio": 1.6, "adx": 28.5, "supertrend_direction": 1,
-                        "price": 1285.50, "volume": 14500000
-                    }
-                    missing_technicals = False
-                    missing_fundamentals = False
 
             if missing_fundamentals or missing_technicals:
                 snapshot.data_quality = DataQuality.PARTIAL
@@ -269,7 +269,7 @@ class DataFetcher:
             snapshot.provenance = provenance
 
             with _GLOBAL_CACHE_LOCK:
-                _GLOBAL_CACHE[symbol] = (snapshot, time.time())
+                _GLOBAL_CACHE[cache_key] = (snapshot, time.time())
 
             return snapshot
 

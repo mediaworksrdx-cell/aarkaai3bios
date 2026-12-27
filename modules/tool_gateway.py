@@ -63,7 +63,7 @@ TOOL_CLASSIFICATIONS: Dict[str, ToolClass] = {
     "FinancialNewsTool":        ToolClass.READ_ONLY,
     "FnOAnalyticsTool":         ToolClass.READ_ONLY,
     "DatabaseQueryTool":        ToolClass.READ_ONLY,
-    "PortfolioTool":            ToolClass.READ_ONLY,
+    "PortfolioTool":            ToolClass.MUTATING,
     "MemoryTool":               ToolClass.READ_ONLY,
     "HealthTool":               ToolClass.READ_ONLY,
     "VerifierTool":             ToolClass.READ_ONLY,
@@ -207,6 +207,11 @@ class ToolGateway:
 
         self._validate_path_args(args)
         tool_class = self.classify(tool_name)
+        # Promote hybrid tools to MUTATING when invoked with write/mutating actions
+        if tool_name == "KnowledgeSearchTool" and str(args.get("action", "")).lower() in (
+            "store", "add", "delete", "update", "write", "upsert"
+        ):
+            tool_class = ToolClass.MUTATING
 
         GATEWAY_REQUESTS.inc(tool=tool_name, classification=tool_class.value, status="dispatched")
         audit_event(
@@ -270,15 +275,21 @@ class ToolGateway:
                 f"in the approval_context."
             )
 
-        # Enforce defense-in-depth: If human_approved is claimed or an approval_id is supplied,
-        # verify and atomically consume it before running the tool in the container.
+        # Enforce defense-in-depth: verify the provided authorization mechanism and FAIL CLOSED
+        # if verification cannot be completed (e.g., missing ci_signing_key or verification error).
+        authorized = False
         if has_approval:
             self._verify_and_consume_approval(tool_name, args)
+            authorized = True
 
         # Check CI token if provided
-        ci_token = self.approval_context.get("ci_token")
         signing_key = self.approval_context.get("ci_signing_key", "")
-        if ci_token and signing_key:
+        if ci_token and not authorized:
+            if not signing_key:
+                audit_event("gateway.ci_rejected", tool=tool_name, reason="missing_ci_signing_key", user_id=self.user_id)
+                raise OperationNotPermittedError(
+                    f"CI approval token rejected for '{tool_name}': ci_signing_key is not configured."
+                )
             try:
                 from modules.ci_nonce_store import verify_ci_approval_token, CINonceStore
                 from pathlib import Path
@@ -293,17 +304,18 @@ class ToolGateway:
                 )
                 if valid:
                     audit_event("gateway.ci_approved", tool=tool_name, user_id=self.user_id)
-                    return self.registry.execute_tool(tool_name, args)
+                    authorized = True
                 else:
                     audit_event("gateway.ci_rejected", tool=tool_name, reason=reason, user_id=self.user_id)
                     raise OperationNotPermittedError(f"CI approval token rejected for '{tool_name}': {reason}")
             except ToolGatewayError:
                 raise
             except Exception as e:
-                logger.warning("CI token verification error: %s", e)
+                audit_event("gateway.ci_rejected", tool=tool_name, reason=f"verification_error: {e}", user_id=self.user_id)
+                raise OperationNotPermittedError(f"CI approval token verification failed for '{tool_name}': {e}") from e
 
         # Interactive approval if configured
-        if self.approval_context.get("interactive_approval", False):
+        if self.approval_context.get("interactive_approval", False) and not authorized:
             from modules.approval_store import get_approval_store
             approval_store = get_approval_store()
 
@@ -348,10 +360,15 @@ class ToolGateway:
                 if not consumed:
                     audit_event("gateway.consumption_failed", tool=tool_name, reason=c_reason, approval_id=record.approval_id)
                     raise OperationNotPermittedError(f"Approval consumption failed for '{tool_name}': {c_reason}")
-                return self.registry.execute_tool(tool_name, args)
+                authorized = True
             else:
                 audit_event("gateway.denied", tool=tool_name, user_id=self.user_id, reason=reason, approval_id=record.approval_id)
                 raise OperationNotPermittedError(f"EXEC tool '{tool_name}' was not approved: {reason}")
+
+        if not authorized:
+            GATEWAY_DENIALS.inc(tool=tool_name, reason="authorization_not_verified")
+            audit_event("gateway.blocked", tool=tool_name, reason="authorization_not_verified", user_id=self.user_id)
+            raise OperationNotPermittedError(f"EXEC tool '{tool_name}' authorization could not be verified.")
 
         force_fallback = self.approval_context.get("force_exec_fallback", False)
 

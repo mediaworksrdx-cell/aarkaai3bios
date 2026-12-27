@@ -25,6 +25,7 @@ class LlamaCppBackend(BaseBackend):
         self.model_path = model_path
         self._llm = None
         self._is_ready = False
+        self._infer_lock = threading.Lock()
 
     @property
     def name(self) -> str:
@@ -70,25 +71,27 @@ class LlamaCppBackend(BaseBackend):
 
         def _worker():
             try:
-                generator = self._llm(
-                    prompt=prompt,
-                    max_tokens=params.max_tokens,
-                    temperature=params.temperature,
-                    top_p=params.top_p,
-                    top_k=params.top_k,
-                    repeat_penalty=params.repetition_penalty,
-                    stop=params.stop,
-                    stream=True,
-                )
+                # llama_cpp.Llama is not thread-safe for concurrent C++ inference on one instance
+                with self._infer_lock:
+                    generator = self._llm(
+                        prompt=prompt,
+                        max_tokens=params.max_tokens,
+                        temperature=params.temperature,
+                        top_p=params.top_p,
+                        top_k=params.top_k,
+                        repeat_penalty=params.repetition_penalty,
+                        stop=params.stop,
+                        stream=True,
+                    )
 
-                for chunk in generator:
-                    if cancel_event.is_set():
-                        break
-                    choices = chunk.get("choices", [])
-                    if choices:
-                        delta = choices[0].get("text", "")
-                        if delta:
-                            loop.call_soon_threadsafe(token_queue.put_nowait, delta)
+                    for chunk in generator:
+                        if cancel_event.is_set():
+                            break
+                        choices = chunk.get("choices", [])
+                        if choices:
+                            delta = choices[0].get("text", "")
+                            if delta:
+                                loop.call_soon_threadsafe(token_queue.put_nowait, delta)
 
                 loop.call_soon_threadsafe(token_queue.put_nowait, None)
             except Exception as e:

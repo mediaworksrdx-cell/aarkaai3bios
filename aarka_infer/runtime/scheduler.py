@@ -35,6 +35,7 @@ class QueuedItem:
     params: SamplingParams = field(compare=False)
     future: asyncio.Future = field(compare=False)
     cancel_event: asyncio.Event = field(compare=False)
+    slot_acquired: bool = field(default=False, compare=False)
 
 
 class AsyncRequestScheduler:
@@ -52,10 +53,33 @@ class AsyncRequestScheduler:
         self.max_concurrent = max_concurrent
         self.queue_max_size = queue_max_size
         self.queue_timeout = queue_timeout
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._semaphore = asyncio.Semaphore(max_concurrent)
         self._priority_queue: asyncio.PriorityQueue[QueuedItem] = asyncio.PriorityQueue(maxsize=queue_max_size)
         self._active_requests: Dict[str, QueuedItem] = {}
         self._is_running = True
+
+    def _ensure_loop_primitives(self) -> None:
+        """Ensure asyncio primitives are bound to the currently running event loop."""
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._loop is None:
+            self._loop = running
+        elif self._loop is not running:
+            self._loop = running
+            self._semaphore = asyncio.Semaphore(self.max_concurrent)
+            self._priority_queue = asyncio.PriorityQueue(maxsize=self.queue_max_size)
+            self._active_requests.clear()
+
+    def _drain_one_from_queue(self) -> None:
+        """Pop one completed/dequeued entry from _priority_queue so it never fills permanently."""
+        try:
+            self._priority_queue.get_nowait()
+            self._priority_queue.task_done()
+        except asyncio.QueueEmpty:
+            pass
 
     async def submit_request(
         self,
@@ -66,6 +90,7 @@ class AsyncRequestScheduler:
         cancel_event: Optional[asyncio.Event] = None,
     ) -> QueuedItem:
         """Enqueues an incoming inference request with SLA-aware timeout checking."""
+        self._ensure_loop_primitives()
         req_id = f"req_{uuid.uuid4().hex[:12]}"
         now = time.time()
         loop = asyncio.get_running_loop()
@@ -97,20 +122,25 @@ class AsyncRequestScheduler:
             raise asyncio.QueueFull("AARKA Infer queue capacity exceeded. Please retry shortly.")
 
     async def acquire_slot(self, item: QueuedItem) -> None:
-        """Waits for concurrency slot or checks for timeout/cancellation."""
-        wait_start = time.time()
+        """Waits for concurrency slot, draining the priority queue entry on acquire or timeout."""
+        self._ensure_loop_primitives()
         try:
             await asyncio.wait_for(
                 self._semaphore.acquire(),
                 timeout=self.queue_timeout
             )
+            item.slot_acquired = True
+            self._drain_one_from_queue()
         except asyncio.TimeoutError:
+            self._drain_one_from_queue()
             self.cancel_request(item.request_id)
             raise TimeoutError(f"Request {item.request_id} timed out waiting in queue for {self.queue_timeout}s")
 
     def release_slot(self, item: QueuedItem) -> None:
-        """Releases concurrency slot upon request completion."""
-        self._semaphore.release()
+        """Releases concurrency slot ONLY if it was actually acquired (prevents semaphore over-release)."""
+        if item.slot_acquired:
+            item.slot_acquired = False
+            self._semaphore.release()
         self._active_requests.pop(item.request_id, None)
 
     def cancel_request(self, request_id: str) -> bool:

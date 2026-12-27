@@ -3,7 +3,7 @@ try:
     import yfinance as yf
 except ImportError:
     yf = None
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from sqlalchemy import Column, Integer, String, Float, DateTime
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
@@ -25,37 +25,49 @@ def init() -> None:
         logger.error(f"Error creating portfolio tables: {e}")
 
 
-def get_current_price(symbol: str) -> float:
-    """Helper to fetch live price."""
+def get_current_price(symbol: str) -> Optional[float]:
+    """Helper to fetch live price. Returns None when unavailable."""
+    if yf is None:
+        return None
     try:
         ticker = yf.Ticker(symbol)
         data = ticker.fast_info
-        return data.last_price
+        price = getattr(data, "last_price", None)
+        if price is None:
+            return None
+        price_f = float(price)
+        return price_f if price_f > 0 else None
     except Exception as e:
         logger.warning(f"Error fetching live price for {symbol}: {e}")
-        return 0.0
+        return None
 
 
 def add_holding(user_id: str, symbol: str, quantity: float, avg_price: float) -> dict:
-    """Add or update a portfolio holding. If symbol exists, recalculate avg price."""
+    """Add or update a portfolio holding. Buys update weighted avg cost; partial sells preserve avg cost."""
+    if avg_price < 0:
+        return {"status": "error", "message": "Average price must be non-negative"}
     session: Session = SessionLocal()
     try:
-        symbol = symbol.upper()
+        symbol = symbol.upper().strip()
+        if not symbol:
+            return {"status": "error", "message": "Symbol is required"}
         holding = session.query(PortfolioHolding).filter_by(user_id=user_id, symbol=symbol).first()
         
         if holding:
-            # Recalculate average price
-            total_cost = (holding.quantity * holding.avg_price) + (quantity * avg_price)
             total_qty = holding.quantity + quantity
-            
+            if total_qty < 0:
+                return {"status": "error", "message": f"Cannot sell {abs(quantity)} {symbol}; only {holding.quantity} held"}
             if total_qty == 0:
                 session.delete(holding)
                 session.commit()
                 return {"status": "success", "message": f"Holding {symbol} removed due to 0 quantity"}
-                
-            holding.avg_price = total_cost / total_qty
+            if quantity > 0:
+                total_cost = (holding.quantity * holding.avg_price) + (quantity * avg_price)
+                holding.avg_price = total_cost / total_qty
             holding.quantity = total_qty
         else:
+            if quantity <= 0:
+                return {"status": "error", "message": "Quantity must be positive for a new holding"}
             holding = PortfolioHolding(
                 user_id=user_id,
                 symbol=symbol,
@@ -109,10 +121,15 @@ def get_holdings(user_id: str) -> list[dict]:
         result = []
         for h in holdings:
             current_price = get_current_price(h.symbol)
-            current_value = h.quantity * current_price
             invested_value = h.quantity * h.avg_price
-            pnl = current_value - invested_value
-            pnl_pct = (pnl / invested_value * 100) if invested_value > 0 else 0.0
+            if current_price is None:
+                current_value = None
+                pnl = None
+                pnl_pct = None
+            else:
+                current_value = h.quantity * current_price
+                pnl = current_value - invested_value
+                pnl_pct = (pnl / invested_value * 100) if invested_value > 0 else 0.0
             
             result.append({
                 "symbol": h.symbol,
@@ -146,12 +163,14 @@ def get_portfolio_summary(user_id: str) -> dict:
             "sector_allocation": {}
         }
         
+    priced = [h for h in holdings if h["current_value"] is not None]
     total_invested = sum(h["quantity"] * h["avg_price"] for h in holdings)
-    current_value = sum(h["current_value"] for h in holdings)
-    total_pnl = current_value - total_invested
-    total_pnl_pct = (total_pnl / total_invested * 100) if total_invested > 0 else 0.0
+    priced_invested = sum(h["quantity"] * h["avg_price"] for h in priced)
+    current_value = sum(h["current_value"] for h in priced)
+    total_pnl = current_value - priced_invested
+    total_pnl_pct = (total_pnl / priced_invested * 100) if priced_invested > 0 else 0.0
     
-    sorted_by_pct = sorted(holdings, key=lambda x: x["pnl_pct"])
+    sorted_by_pct = sorted(priced, key=lambda x: x["pnl_pct"])
     top_loser = sorted_by_pct[0]["symbol"] if sorted_by_pct else None
     top_gainer = sorted_by_pct[-1]["symbol"] if sorted_by_pct else None
     
@@ -181,7 +200,8 @@ def get_portfolio_risk(user_id: str) -> dict:
             "sector_diversification_score": 0.0
         }
         
-    current_value = sum(h["current_value"] for h in holdings)
+    priced = [h for h in holdings if h["current_value"] is not None]
+    current_value = sum(h["current_value"] for h in priced)
     
     if current_value == 0:
         return {
@@ -191,7 +211,7 @@ def get_portfolio_risk(user_id: str) -> dict:
             "sector_diversification_score": 0.0
         }
         
-    weights = [h["current_value"] / current_value for h in holdings]
+    weights = [h["current_value"] / current_value for h in priced]
     hhi = sum((w * 100) ** 2 for w in weights)
     largest_position = max(weights) * 100 if weights else 0.0
     
@@ -259,10 +279,14 @@ def get_watchlist(user_id: str) -> list[dict]:
             
             # Fetch previous close for change metrics
             try:
-                ticker = yf.Ticker(symbol)
-                prev_close = ticker.fast_info.previous_close
-                change = price - prev_close
-                change_pct = (change / prev_close * 100) if prev_close else 0.0
+                if price is not None and yf is not None:
+                    ticker = yf.Ticker(symbol)
+                    prev_close = ticker.fast_info.previous_close
+                    change = price - prev_close if prev_close else 0.0
+                    change_pct = (change / prev_close * 100) if prev_close else 0.0
+                else:
+                    change = 0.0
+                    change_pct = 0.0
             except Exception:
                 change = 0.0
                 change_pct = 0.0

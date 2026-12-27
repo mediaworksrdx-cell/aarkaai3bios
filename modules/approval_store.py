@@ -281,7 +281,8 @@ class SQLiteApprovalStore(ApprovalStoreInterface):
 
     def _init_db(self):
         self._migrate_schema_if_needed()
-        with self._get_connection() as conn:
+        conn = self._get_connection()
+        try:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS tool_approvals (
                     approval_id TEXT PRIMARY KEY,
@@ -307,6 +308,9 @@ class SQLiteApprovalStore(ApprovalStoreInterface):
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_approvals_user ON tool_approvals(user_id, status);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_approvals_expiry ON tool_approvals(expires_at);")
+            conn.commit()
+        finally:
+            conn.close()
 
     def create_request(
         self,
@@ -400,7 +404,8 @@ class SQLiteApprovalStore(ApprovalStoreInterface):
         self,
         approval_id: str,
         user_id: str,
-        decision: str
+        decision: str,
+        is_admin: bool = False,
     ) -> ApprovalResponse:
         decision_clean = decision.upper()
         if decision_clean not in ("APPROVED", "REJECTED"):
@@ -417,11 +422,11 @@ class SQLiteApprovalStore(ApprovalStoreInterface):
                 conn.rollback()
                 return ApprovalResponse(approval_id, "invalid", "Approval request not found")
 
-            # Ownership check: allow matching user, guest/default session interoperability, or admin
+            # Strict ownership check: only the exact owner or an authenticated admin may resolve.
+            # Never allow anonymous/guest/default callers to resolve another user's request.
             row_user = str(row["user_id"] or "").strip()
             req_user = str(user_id or "").strip()
-            is_guest = row_user in ("default", "guest_visitor", "None", "") or req_user in ("default", "guest_visitor", "None", "")
-            is_match = (row_user == req_user) or is_guest or (req_user == "admin")
+            is_match = (bool(row_user) and row_user == req_user) or bool(is_admin)
             if not is_match:
                 conn.rollback()
                 audit_event("approval.unauthorized_access", approval_id=approval_id, attempted_by=req_user, owner=row_user)
@@ -546,13 +551,17 @@ class SQLiteApprovalStore(ApprovalStoreInterface):
             self._mark_expired(approval_id, now)
             return False, f"Approval '{approval_id}' has expired"
 
-        # Recompute live action hash with record's bound context
+        # Verify workspace binding and recompute live action hash
+        if str(workspace_id).strip() != str(rec.workspace_id).strip():
+            audit_event("approval.workspace_mismatch", approval_id=approval_id, expected=rec.workspace_id, actual=workspace_id)
+            return False, f"Workspace mismatch for approval '{approval_id}'"
+
         live_hash = compute_action_hash(
             tool_name=tool_name,
             args=args,
             user_id=user_id,
             session_id=session_id,
-            workspace_id=rec.workspace_id,
+            workspace_id=workspace_id,
             policy_version=rec.policy_version,
             mcp_server_id=rec.mcp_server_id,
             target_resource=rec.target_resource,

@@ -42,19 +42,37 @@ def verify_permission(tool_name: str, params: Dict[str, Any]) -> Tuple[str, str]
         command = params.get("command", "")
         cmd_lower = command.lower().strip()
 
-        # 1. ALWAYS check chaining operators first — before any safe-read bypass.
+        # 1. ALWAYS check chaining/redirection operators first — before any safe-read bypass.
         # A safe command prefix does not sanitize a chained dangerous suffix.
-        chaining_operators = [";", "&&", "||", "|", "$(", "`"]
+        chaining_operators = [";", "&&", "||", "|", "$(", "`", "\n", "\r", ">", "<"]
         for op in chaining_operators:
             if op in command:
-                return PermissionLevel.STRICT_BLOCK, f"Command chaining operator '{op}' is not permitted."
+                return PermissionLevel.STRICT_BLOCK, f"Command chaining or redirection operator '{op}' is not permitted."
 
-        # 2. Check central BASH_BLOCKLIST
+        # 2. Check centralized security_policy bash blocklist (replaces deprecated empty BASH_BLOCKLIST)
+        from modules.security_policy import validate_bash_command
+        is_valid_bash, bash_reason = validate_bash_command(command)
+        if not is_valid_bash:
+            return PermissionLevel.STRICT_BLOCK, f"Command blocked by security policy: {bash_reason}"
+
+        # Also check legacy BASH_BLOCKLIST if populated
         for pattern in BASH_BLOCKLIST:
             if pattern.lower() in cmd_lower:
                 return PermissionLevel.STRICT_BLOCK, f"Command contains blocked pattern: '{pattern}'"
 
-        # 3. Check Git destructive patterns
+        # 3. Block sensitive system/credential paths and path traversal
+        sensitive_path_patterns = [
+            r"(?:^|\s)/(?:etc|proc|sys|root|dev|boot)/",
+            r"(?:^|\s)~?/\.ssh\b",
+            r"(?:^|\s)(?:[^\s]*[/\\])?\.env(?:\.|$|\s)",
+            r"(?:^|\s|[/\\])\.\.(?:[/\\]|$|\s)",
+            r"\bfind\b.*\s-(?:exec|execdir|delete|ok)\b",
+        ]
+        for sp in sensitive_path_patterns:
+            if re.search(sp, cmd_lower):
+                return PermissionLevel.STRICT_BLOCK, "Access to sensitive system paths, traversal, or dangerous find flags is blocked."
+
+        # 4. Check Git destructive patterns
         if is_git_destructive(command):
             return PermissionLevel.STRICT_BLOCK, "Git destructive action blocked for safety."
 
@@ -64,12 +82,11 @@ def verify_permission(tool_name: str, params: Dict[str, Any]) -> Tuple[str, str]
     if is_read_only_tool(tool_name):
         return PermissionLevel.AUTO_ALLOW, f"Safe read operation allowed for {tool_name}."
         
-    # Check if it is a read-only BashTool command
+    # Check if it is a read-only BashTool command (excluding find/dir which can crawl or exec)
     if tool_name == "BashTool":
         command = params.get("command", "")
-        # Match typical safe, read-only commands
         safe_bash_patterns = [
-            r"^(git status|git diff|git log|ls|pwd|cat|grep|find|dir|echo)\b"
+            r"^(git status|git diff|git log|ls|pwd|cat|grep|echo)\b"
         ]
         if any(re.match(p, command.strip()) for p in safe_bash_patterns):
             return PermissionLevel.AUTO_ALLOW, "Safe bash read operation allowed."
@@ -273,9 +290,12 @@ def check_tool_access(user_id: str, tool_name: str, user_tier: str = "free") -> 
 
 def get_tool_permissions_summary(user_tier: str = "free") -> list[dict]:
     """Get a summary of all tools and their access levels for a given tier."""
+    tier_hierarchy = {"free": 0, "premium": 1, "enterprise": 2, "admin": 3}
+    user_level = tier_hierarchy.get(str(user_tier).lower(), 0)
     summary = []
     for tool_name, config in TOOL_PERMISSIONS.items():
-        accessible = config["tier"] == "free" or user_tier == "premium"
+        req_level = tier_hierarchy.get(str(config["tier"]).lower(), 0)
+        accessible = user_level >= req_level
         summary.append({
             "tool": tool_name,
             "description": config["description"],

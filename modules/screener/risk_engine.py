@@ -89,21 +89,22 @@ class RiskEngine:
         debt_eq = snapshot.debt_equity
         if debt_eq is not None:
             data_points_available += 1
-            if debt_eq < 0.2:
+            debt_eq_ratio = debt_eq / 100.0 if debt_eq > 10.0 else debt_eq
+            if debt_eq_ratio < 0.2:
                 raw_score += 2.0
-                evidence.append(f"Near-zero leverage: D/E {debt_eq:.2f}")
-            elif debt_eq < 0.5:
+                evidence.append(f"Near-zero leverage: D/E {debt_eq_ratio:.2f}")
+            elif debt_eq_ratio < 0.5:
                 raw_score += 1.5
-                evidence.append(f"Conservative leverage: D/E {debt_eq:.2f}")
-            elif debt_eq < 1.0:
+                evidence.append(f"Conservative leverage: D/E {debt_eq_ratio:.2f}")
+            elif debt_eq_ratio < 1.0:
                 raw_score += 0.5
-                evidence.append(f"Moderate leverage: D/E {debt_eq:.2f}")
-            elif debt_eq < 2.0:
+                evidence.append(f"Moderate leverage: D/E {debt_eq_ratio:.2f}")
+            elif debt_eq_ratio < 2.0:
                 raw_score -= 0.5
-                evidence.append(f"Elevated leverage: D/E {debt_eq:.2f} — financial risk")
+                evidence.append(f"Elevated leverage: D/E {debt_eq_ratio:.2f} — financial risk")
             else:
                 raw_score -= 1.5
-                evidence.append(f"Dangerous leverage: D/E {debt_eq:.2f} — solvency concern")
+                evidence.append(f"Dangerous leverage: D/E {debt_eq_ratio:.2f} — solvency concern")
         else:
             evidence.append("Debt/Equity data unavailable")
 
@@ -146,6 +147,8 @@ class RiskEngine:
         # ─── 5. Liquidity Risk (0-2 pts) ─────────────────────────────
         volume_ratio = indicators.get("volume_ratio")
         volume_sma = indicators.get("volume_sma")
+        if volume_sma is None:
+            volume_sma = indicators.get("volume_sma20")
         market_cap = snapshot.market_cap
 
         if volume_sma is not None:

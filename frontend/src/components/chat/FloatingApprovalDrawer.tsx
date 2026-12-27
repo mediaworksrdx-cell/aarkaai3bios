@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   SquareTerminal,
@@ -153,6 +153,7 @@ export function FloatingApprovalDrawer({
   const effectiveAlwaysAllow = onAlwaysAllow || contextAlwaysAllow;
   const effectiveDismiss = onDismiss || dismissActiveApproval;
 
+  const drawerRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState<boolean>(false);
   const [status, setStatus] = useState<ApprovalStatus>(() => normalizeStatus(request.status));
   const totalTimeout = request.timeout_seconds || 120;
@@ -212,6 +213,23 @@ export function FloatingApprovalDrawer({
 
   const humanTitle = getHumanTitle(request);
 
+  // Reset local drawer state whenever a new approval_id arrives (e.g. Step 1 -> Step 2)
+  useEffect(() => {
+    setIsDismissed(false);
+    setStatus(normalizeStatus(request.status));
+    setSelectedOption(1);
+    setRejectionReason('');
+    setErrorMessage(null);
+    setIsSubmitting(false);
+    const nextArgs = (request.arguments || (request as any).args || {}) as FinanceStrategyApprovalData;
+    const nextCands = nextArgs.candidates || [];
+    setSelectedCandidateId(nextArgs.master_recommended || nextCands[0]?.candidate_id || '');
+    const rawCreatedAt = request.created_at || Date.now();
+    const createdAtMs = rawCreatedAt < 1e11 ? rawCreatedAt * 1000 : rawCreatedAt;
+    const elapsed = Math.floor((Date.now() - createdAtMs) / 1000);
+    setRemainingSeconds(Math.max(0, (request.timeout_seconds || 120) - elapsed));
+  }, [request.approval_id]);
+
   // Synchronize when request.status updates
   useEffect(() => {
     if (request.status) {
@@ -224,7 +242,7 @@ export function FloatingApprovalDrawer({
 
   // Live countdown timer
   useEffect(() => {
-    if (status !== 'pending' || remainingSeconds <= 0) return;
+    if (status !== 'pending') return;
 
     const timer = setInterval(() => {
       setRemainingSeconds((prev) => {
@@ -238,7 +256,7 @@ export function FloatingApprovalDrawer({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [status, remainingSeconds]);
+  }, [status, request.approval_id]);
 
   const handleDecision = async (decision: 'approve' | 'deny', reason?: string) => {
     if (status !== 'pending' || isSubmitting) return;
@@ -305,14 +323,23 @@ export function FloatingApprovalDrawer({
     if (isFinanceStrategy && (selectedOption === 2 || activeOpt?.action === 'select_alternative') && candidates[1]) {
       const cand2 = candidates[1];
       setSelectedCandidateId(cand2.candidate_id);
-      if (effectiveResolve) {
-        await effectiveResolve(request.approval_id, 'approve', undefined, cand2.candidate_id);
+      setIsSubmitting(true);
+      setErrorMessage(null);
+      try {
+        if (effectiveResolve) {
+          await effectiveResolve(request.approval_id, 'approve', undefined, cand2.candidate_id);
+        }
+        setStatus('approved');
+        setTimeout(() => {
+          setIsDismissed(true);
+          if (effectiveDismiss) effectiveDismiss();
+        }, 400);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to record strategy decision';
+        setErrorMessage(msg);
+      } finally {
+        setIsSubmitting(false);
       }
-      setStatus('approved');
-      setTimeout(() => {
-        setIsDismissed(true);
-        if (effectiveDismiss) effectiveDismiss();
-      }, 400);
       return;
     }
 
@@ -334,7 +361,9 @@ export function FloatingApprovalDrawer({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        if (e.key === 'Enter') {
+        // Only intercept Enter for inputs INSIDE this drawer (e.g. option-5 rejection reason),
+        // never for external inputs such as ChatInput's textarea.
+        if (e.key === 'Enter' && drawerRef.current?.contains(e.target)) {
           e.preventDefault();
           handleSubmitOption();
         }
@@ -434,6 +463,7 @@ export function FloatingApprovalDrawer({
 
   const cardContent = (
     <div
+      ref={drawerRef}
       className={
         isInline
           ? `w-full mb-2 animate-emerge ${className}`

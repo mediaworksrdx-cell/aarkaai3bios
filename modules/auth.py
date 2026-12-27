@@ -162,10 +162,14 @@ def verify_password(plain_password: str, hashed_password: str) -> tuple[bool, bo
         is_valid = pwd_context.verify(plain_password, hashed_password)
         return is_valid, (is_valid and bcrypt is not None)
 
-    # SEC-H2 FIX: Legacy unsalted SHA-256 — verify but flag for immediate rehash.
+    # SEC-H2 FIX: Legacy unsalted SHA-256 — verify in constant time and flag for immediate rehash.
     if len(hashed_password) == 64:
         import hashlib
-        is_valid = hashlib.sha256(plain_password.encode("utf-8")).hexdigest() == hashed_password
+        import hmac
+        is_valid = hmac.compare_digest(
+            hashlib.sha256(plain_password.encode("utf-8")).hexdigest(),
+            hashed_password,
+        )
         if is_valid:
             logger.warning("SEC-H2: Legacy SHA-256 hash verified — flagging for bcrypt rehash")
         return is_valid, is_valid  # needs_rehash=True only when valid
@@ -186,9 +190,15 @@ def get_password_hash(password: str) -> str:
 
 
 def decode_access_token(token: str) -> dict:
-    """Decode and validate a JWT access token, verifying signature and revocation status."""
+    """Decode and validate a JWT access token, verifying signature, token type, and revocation status."""
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        if payload.get("type", "access") != "access":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Cannot use a refresh token for API access.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         jti = payload.get("jti")
         if jti and _is_token_revoked(jti):
             raise HTTPException(
@@ -197,6 +207,8 @@ def decode_access_token(token: str) -> dict:
                 headers={"WWW-Authenticate": "Bearer"},
             )
         return payload
+    except HTTPException:
+        raise
     except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

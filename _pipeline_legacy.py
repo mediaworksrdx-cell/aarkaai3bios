@@ -1153,6 +1153,137 @@ def _write_previous_message_file(chat_ctx):
                 logger.error("Error writing previous_message.txt: %s", exc)
 
 
+_TECHNICAL_LEVEL_KEYWORDS = (
+    "support", "resistance", "pivot", "rsi", "macd", "ema", "sma",
+    "bollinger", "atr", "technical", "chart", "trend", "breakout",
+    "breakdown", "level", "levels", "target", "stop loss", "stoploss",
+    "entry", "exit", "moving average", "vwap", "bullish", "bearish",
+    "overbought", "oversold", "price action", "swing",
+)
+
+_LIVE_WEB_KEYWORDS = (
+    "latest news", "breaking news", "today's news", "live stock price",
+    "current weather", "today's", "current price", "latest ", "right now",
+    "live price", "market today", "stock price",
+)
+
+
+def _needs_technical_levels(query: str) -> bool:
+    q_low = (query or "").lower()
+    return any(kw in q_low for kw in _TECHNICAL_LEVEL_KEYWORDS)
+
+
+def _fetch_technical_context_for_tickers(tickers: list[str]) -> str:
+    """Compute live technical indicators + support/resistance pivots for up to 2 tickers."""
+    if not tickers:
+        return ""
+    blocks: list[str] = []
+    try:
+        from modules import technical
+        for sym in tickers[:2]:
+            indicators = technical.compute_indicators(sym, period="1y")
+            if indicators:
+                sig = technical.get_signal(indicators)
+                blocks.append(technical.format_technical_summary(sym, indicators, sig))
+    except Exception as exc:
+        logger.warning("Technical context fetch failed for %s: %s", tickers[:2], exc)
+    return "\n\n".join(blocks)
+
+
+def _build_external_live_context(query: str, finance_mod, web_search_mod) -> tuple[str, list[str]]:
+    """
+    Gather live market data, technical support/resistance levels, screener results,
+    deterministic finance calculations, and web search context for external models
+    (Claude, Gemini, GPT) so they never claim to lack real-time market data.
+    """
+    parts: list[str] = []
+    extra_sources: list[str] = []
+    q_low = (query or "").lower()
+
+    # 1. Stock Screener queries (e.g. "top 5 bullish stocks in NSE")
+    try:
+        if finance_mod.is_stock_screener_query(query):
+            if _SCREENER_AVAILABLE and _screener_agent and _screener_agent.is_screener_query(query):
+                screener_report = _screener_agent.invoke(query)
+                if screener_report:
+                    parts.append(f"[Live Market Data — Stock Screener]\n{screener_report}")
+                    extra_sources.append("finance_screener")
+            else:
+                scr = finance_mod.screen_stocks(query)
+                if scr and scr.get("summary"):
+                    parts.append(f"[Live Market Data — Stock Screener]\n{scr['summary']}")
+                    extra_sources.append("finance_screener")
+    except Exception as exc:
+        logger.warning("External model screener fetch failed: %s", exc)
+
+    # 2. Live Ticker Quotes + Technical Support/Resistance Levels
+    if not _finance_breaker.is_open:
+        try:
+            tickers = finance_mod.extract_tickers(query)
+            if tickers:
+                fin_data = finance_mod.get_market_data(query)
+                if fin_data and fin_data.get("summary"):
+                    parts.append(f"[Live Market Data]\n{fin_data['summary']}")
+                    extra_sources.append("finance")
+                    _finance_breaker.record_success()
+                if _needs_technical_levels(query):
+                    tech_ctx = _fetch_technical_context_for_tickers(tickers)
+                    if tech_ctx:
+                        parts.append(f"[Technical Analysis & Support/Resistance]\n{tech_ctx}")
+                        extra_sources.append("technical")
+        except Exception as exc:
+            _finance_breaker.record_failure()
+            logger.error("External model live finance fetch failed: %s", exc)
+
+    # 3. Deterministic Financial Math (CAGR, NPV, IRR, Black-Scholes, Bond YTM, etc.)
+    try:
+        from modules import finance_calc, finance_parser, finance_verifier
+        parsed_calc = finance_parser.parse(query)
+        if parsed_calc and parsed_calc.complete:
+            calc_res = finance_calc.calculate(
+                parsed_calc.calculator,
+                **{k: v for k, v in parsed_calc.kwargs.items() if not k.startswith("_")},
+            )
+            if calc_res is not None:
+                parts.append(f"[Verified Financial Calculation]\n{finance_verifier.format_calc_result_markdown(calc_res)}")
+                extra_sources.append("finance_calc")
+    except Exception as exc:
+        logger.debug("External model deterministic finance calc skipped: %s", exc)
+
+    # 3b. Live Exchange Market Hours / Open-Closed Session Status
+    try:
+        if any(k in q_low for k in (
+            "market open", "is nse open", "is bse open", "is nyse open", "is nasdaq open",
+            "trading hours", "market hours", "market timing", "session timing",
+            "pre-market", "trading holiday", "market closed",
+        )):
+            from modules import market_datetime
+            exch = (
+                "BSE" if "bse" in q_low
+                else "NASDAQ" if "nasdaq" in q_low
+                else "NYSE" if "nyse" in q_low
+                else "NSE"
+            )
+            info = market_datetime.market_session_info(exch)
+            if info:
+                parts.append(f"[Live Market Session Status — {exch}]\n{info}")
+                extra_sources.append("market_datetime")
+    except Exception as exc:
+        logger.debug("External model market datetime skipped: %s", exc)
+
+    # 4. Live Web Search fallback when no live finance data was fetched
+    if not parts and any(w in q_low for w in _LIVE_WEB_KEYWORDS):
+        try:
+            web_ctx = web_search_mod.get_web_context(query, max_results=3)
+            if web_ctx:
+                parts.append(f"[Live Web Search Results]\n{web_ctx}")
+                extra_sources.append("web_search")
+        except Exception as exc:
+            logger.error("Failed to fetch web context for external agent: %s", exc)
+
+    return "\n\n".join(parts), extra_sources
+
+
 # ─── Main Pipeline ───────────────────────────────────────────────────────────
 
 def process_query(query: str, user_id: str = "default", session_id: str = "default", mode: str = "production", model_override: str | None = None) -> PromptResponse:
@@ -1174,6 +1305,22 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
     sources: list[str] = []
     context_parts: list[str] = []
 
+    # Fast deterministic live FX currency conversion (all models — exact live rate, simple answer)
+    try:
+        fx_res = finance.parse_and_convert_currency(query)
+        if fx_res and fx_res.get("answer"):
+            _post_process(user_id, session_id, query, fx_res["answer"], "finance_fx", 0.99, model_override or "aarka", memory, auto_learn)
+            return PromptResponse(
+                response=fx_res["answer"],
+                intent="finance_fx",
+                confidence=0.99,
+                sources=["finance_fx"],
+                detected_language="en",
+                processing_time=round(time.perf_counter() - start, 3),
+            )
+    except Exception as fx_exc:
+        logger.debug("Live FX fast-path skipped: %s", fx_exc)
+
     # Support external agent model overrides in sync /prompt too (parity with /prompt/stream)
     if model_override and (model_override.startswith("gemini") or model_override.startswith("claude") or model_override.startswith("gpt")):
         chat_ctx = None
@@ -1181,26 +1328,20 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
             chat_ctx = memory.get_chat_context(user_id, session_id, limit=15)
         except Exception:
             pass
-        web_context = ""
-        if any(w in query.lower() for w in ["latest news", "breaking news", "today's news", "live stock price", "current weather"]):
-            try:
-                from modules.web_search import get_web_context
-                web_context = get_web_context(query, max_results=3)
-            except Exception as exc:
-                logger.error("Failed to fetch web context for external agent: %s", exc)
+        live_context, live_sources = _build_external_live_context(query, finance, web_search)
         if model_override.startswith("gemini"):
             from modules.external_agents import stream_gemini_response
-            full_resp = "".join(stream_gemini_response(query, context=web_context, model_name=model_override, history=chat_ctx))
+            full_resp = "".join(stream_gemini_response(query, context=live_context, model_name=model_override, history=chat_ctx))
         else:
             from modules.external_agents import stream_claude_response
-            full_resp = "".join(stream_claude_response(query, context=web_context, model_name=model_override, history=chat_ctx))
+            full_resp = "".join(stream_claude_response(query, context=live_context, model_name=model_override, history=chat_ctx))
         _post_process(user_id, session_id, query, full_resp, "external_agent", 0.95, model_override, memory, auto_learn)
         elapsed = round(time.perf_counter() - start, 3)
         return PromptResponse(
             response=full_resp,
             intent="external_agent",
             confidence=0.95,
-            sources=[model_override] + (["google_search"] if web_context else []),
+            sources=[model_override] + live_sources,
             detected_language="en",
             processing_time=elapsed,
         )
@@ -1696,7 +1837,7 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
                 logger.error("Legacy screener fallback also failed: %s", fallback_exc)
 
     fin_tickers = []
-    if is_fin_intent and not is_reasoning and mode != "benchmark":
+    if (is_fin_intent or _needs_technical_levels(query)) and not is_reasoning and mode != "benchmark":
         fin_tickers = finance.extract_tickers(query)
     if fin_tickers and mode != "benchmark":
         if not _finance_breaker.is_open:
@@ -1706,6 +1847,11 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
                     context_parts.append(f"[Finance Data]\n{fin_data['summary']}")
                     sources.append("finance")
                 _finance_breaker.record_success()
+                if _needs_technical_levels(query):
+                    tech_ctx = _fetch_technical_context_for_tickers(fin_tickers)
+                    if tech_ctx:
+                        context_parts.append(f"[Technical Analysis & Support/Resistance]\n{tech_ctx}")
+                        sources.append("technical")
             except Exception as exc:
                 _finance_breaker.record_failure()
                 logger.error("Finance module error: %s", exc)
@@ -2116,6 +2262,30 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
     context_parts: list[str] = []
     finance_strategy_req: dict | None = None
 
+    # Fast deterministic live FX currency conversion (all models — exact live rate, simple answer)
+    try:
+        fx_res = await asyncio.to_thread(finance.parse_and_convert_currency, query)
+        if fx_res and fx_res.get("answer"):
+            yield {
+                "type": "metadata",
+                "intent": "finance_fx",
+                "sources": ["finance_fx"],
+                "detected_language": "en",
+            }
+            yield {"type": "content", "token": fx_res["answer"]}
+            elapsed = round(time.perf_counter() - start, 3)
+            yield {"type": "final", "processing_time": elapsed}
+            threading.Thread(
+                target=lambda: _post_process(
+                    user_id, session_id, query, fx_res["answer"],
+                    "finance_fx", 0.99, model_override or "aarka", memory, auto_learn,
+                ),
+                daemon=True,
+            ).start()
+            return
+    except Exception as fx_exc:
+        logger.debug("Live FX streaming fast-path skipped: %s", fx_exc)
+
     # Check for external agent model overrides (Gemini / Claude / GPT-OSS)
     if model_override and (model_override.startswith("gemini") or model_override.startswith("claude") or model_override.startswith("gpt")):
         # Fetch conversation history for multi-turn follow-up capability
@@ -2125,28 +2295,23 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
         except Exception:
             pass
 
-        # Fetch web context if news/latest is explicitly requested
-        web_context = ""
-        q_lower = query.lower()
-        if any(w in q_lower for w in ["latest news", "breaking news", "today's news", "live stock price", "current weather"]):
-            try:
-                yield {"type": "status", "status": "Searching Google for live results..."}
-                from modules.web_search import get_web_context
-                web_context = get_web_context(query, max_results=3)
-            except Exception as exc:
-                logger.error("Failed to fetch web context for external agent: %s", exc)
+        # Fetch live market data, technical support/resistance levels, screener, or web context
+        yield {"type": "status", "status": "Fetching live market & context data..."}
+        live_context, live_sources = await asyncio.to_thread(
+            _build_external_live_context, query, finance, web_search
+        )
 
         yield {
             "type": "metadata",
             "intent": "external_agent",
-            "sources": [model_override] + (["google_search"] if web_context else []),
+            "sources": [model_override] + live_sources,
             "detected_language": "en"
         }
         if model_override.startswith("gemini"):
             yield {"type": "status", "status": f"Connecting to Google {model_override.replace('-', ' ').title()}..."}
             from modules.external_agents import stream_gemini_response
             full_resp = ""
-            for token in stream_gemini_response(query, context=web_context, model_name=model_override, history=chat_ctx):
+            for token in stream_gemini_response(query, context=live_context, model_name=model_override, history=chat_ctx):
                 full_resp += token
                 yield {"type": "content", "token": token}
                 await asyncio.sleep(0.001)
@@ -2154,7 +2319,7 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
             yield {"type": "status", "status": f"Connecting to Anthropic {model_override.replace('-', ' ').title()}..."}
             from modules.external_agents import stream_claude_response
             full_resp = ""
-            for token in stream_claude_response(query, context=web_context, model_name=model_override, history=chat_ctx):
+            for token in stream_claude_response(query, context=live_context, model_name=model_override, history=chat_ctx):
                 full_resp += token
                 yield {"type": "content", "token": token}
                 await asyncio.sleep(0.001)
@@ -2583,7 +2748,7 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
                 logger.error("Legacy screener fallback (stream) also failed: %s", fallback_exc)
 
     fin_tickers = []
-    if is_fin_intent and not is_reasoning and mode != "benchmark":
+    if (is_fin_intent or _needs_technical_levels(query)) and not is_reasoning and mode != "benchmark":
         fin_tickers = finance.extract_tickers(query)
     if fin_tickers and mode != "benchmark":
         if not _finance_breaker.is_open:
@@ -2593,6 +2758,11 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
                     context_parts.append(f"[Finance Data]\n{fin_data['summary']}")
                     sources.append("finance")
                 _finance_breaker.record_success()
+                if _needs_technical_levels(query):
+                    tech_ctx = _fetch_technical_context_for_tickers(fin_tickers)
+                    if tech_ctx:
+                        context_parts.append(f"[Technical Analysis & Support/Resistance]\n{tech_ctx}")
+                        sources.append("technical")
             except Exception as exc:
                 _finance_breaker.record_failure()
                 logger.error("Finance module error: %s", exc)
@@ -2719,14 +2889,9 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
             if is_strategy_execution:
                 clean_sym = target_symbol.replace("^", "").replace(".NS", "").replace("=F", "").replace("=X", "")
                 context_parts.append(
-                    f"[Actionable Trading Execution Directives]\n"
-                    f"The operator has selected and approved this trading strategy for {clean_sym}. "
-                    f"Synthesize an immediate, complete, institutional-grade trade execution plan based on live market pricing and technical indicators:\n"
-                    f"1. Strategy Rationale & Regime Confirmation: Explain why this setup fits the current market regime and volatility.\n"
-                    f"2. Precision Entry Triggers: Exact price level / execution zone, indicator confirmations (e.g. RSI bounds, EMA support, Bollinger Band touch).\n"
-                    f"3. Disciplined Invalidation & Stop-Loss: Exact numeric stop-loss price, percentage distance, and ATR volatility cushion.\n"
-                    f"4. Scaled Take-Profit Targets: Target 1 (1:1.5 R:R), Target 2 (1:2.5+ R:R), and trailing runner rules.\n"
-                    f"5. Capital Allocation & Risk Management: Risk limit (max 1-2% of portfolio), position sizing / lot sizing, and dynamic trade management (e.g. moving stop to breakeven after Target 1)."
+                    f"[Finance Response Directive]\n"
+                    f"Give a direct, concise answer for {clean_sym} using the live market data above "
+                    f"(strategy, entry, stop-loss, target). Keep it simple — no extra boilerplate or filler sections."
                 )
             else:
                 # Generate candidate strategies (20 institutional strategies for spot/futures/equities, or options if requested)
@@ -2992,18 +3157,8 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
             yield {"type": "final", "content": f"Strategy selection cancelled by operator ({resolution_reason})."}
             return
 
-        # ── Two-step flow: check if user selected a REGIME (step 1) ──────────
-        # The selected option's action is stored in the resolved record's args.
-        # We look up the regime from the selected dynamic_option action string.
+        # ── Two-step flow: resolve user's selected regime (step 1) ──────────
         resolved_rec = appr_store.get_request(finance_strategy_req["approval_id"])
-        selected_action = ""
-        if resolved_rec and resolved_rec.args:
-            # The args blob carries the original candidate_data incl. regimes.
-            # Extract which regime option was selected via dynamic_options matching.
-            # The frontend sends selected_master_strategy = the option id (1-4).
-            pass
-
-        # Detect regime selection from the approval record dynamic options
         regime_map = {
             "select_regime_bullish": "BULLISH",
             "select_regime_bearish": "BEARISH",
@@ -3013,16 +3168,46 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
         chosen_regime = None
         orig_args = finance_strategy_req.get("arguments") or finance_strategy_req.get("args") or {}
         if orig_args.get("regimes"):
-            # Find which dynamic option was approved. The dynamic_options list was
-            # attached to finance_strategy_req before yielding. Map option id → action.
             dynamic_opts = finance_strategy_req.get("dynamic_options", [])
-            # The approval store doesn't persist which option was clicked.
-            # We detect this via the stored selected_master_strategy field in the
-            # ApprovalActionRequest body. The codemode router puts this in the record.
-            # Fallback: use auto-detected signal from orig_args.
-            sel_strat = (resolved_rec.args or {}).get("_selected_regime") if resolved_rec else None
-            if not sel_strat:
-                # Infer from dynamic_options ordering: the recommended option maps to signal
+            sel_strat = None
+            try:
+                from routers.codemode import get_selected_strategy
+                sel_strat = get_selected_strategy(finance_strategy_req["approval_id"])
+            except Exception:
+                sel_strat = None
+            if not sel_strat and resolved_rec and isinstance(resolved_rec.args, dict):
+                sel_strat = (
+                    resolved_rec.args.get("_selected_regime")
+                    or resolved_rec.args.get("_selected_master_strategy")
+                )
+
+            if sel_strat:
+                sel_raw = str(sel_strat).strip()
+                sel_lower = sel_raw.lower()
+                # 1. Direct match against regime_map keys
+                if sel_lower in regime_map:
+                    chosen_regime = regime_map[sel_lower]
+                # 2. Match against dynamic_options id (e.g. "1"-"4") or action
+                if not chosen_regime and dynamic_opts:
+                    for opt in dynamic_opts:
+                        if str(opt.get("id", "")) == sel_raw or str(opt.get("action", "")).lower() == sel_lower:
+                            opt_action = str(opt.get("action", "")).lower()
+                            if opt_action in regime_map:
+                                chosen_regime = regime_map[opt_action]
+                                break
+                # 3. Substring match on regime keywords (e.g. "BULLISH", "candidate_bull")
+                if not chosen_regime:
+                    for kw, reg_name in [
+                        ("bull", "BULLISH"),
+                        ("bear", "BEARISH"),
+                        ("neutral", "NEUTRAL"),
+                        ("revers", "REVERSAL"),
+                    ]:
+                        if kw in sel_lower:
+                            chosen_regime = reg_name
+                            break
+
+            if not chosen_regime:
                 auto_signal = (orig_args.get("signal") or "NEUTRAL").upper()
                 for regime_name in ["BULLISH", "BEARISH", "NEUTRAL", "REVERSAL"]:
                     if regime_name in auto_signal:
@@ -3030,8 +3215,6 @@ async def stream_query(query: str, user_id: str = "default", session_id: str = "
                         break
                 if not chosen_regime:
                     chosen_regime = "NEUTRAL"
-            else:
-                chosen_regime = str(sel_strat).upper()
 
             # ── Emit Step 2: 5-strategy card for chosen regime ───────────────
             regime_candidates = orig_args["regimes"].get(chosen_regime, [])

@@ -140,13 +140,14 @@ class SMCEngine:
             # Candlestick pattern confirmation
             if patterns:
                 for p in patterns:
-                    if p in ("hammer", "bullish_engulfing"):
+                    p_name = (p.get("pattern") or p.get("type") or "").lower() if isinstance(p, dict) else str(p).lower()
+                    if p_name in ("hammer", "bullish_engulfing"):
                         raw_score += 0.5
-                        evidence.append(f"Bullish candlestick pattern ({p}) — smart money absorption")
+                        evidence.append(f"Bullish candlestick pattern ({p_name}) — smart money absorption")
                         break
-                    elif p in ("bearish_engulfing",):
+                    elif p_name in ("bearish_engulfing",):
                         raw_score -= 0.5
-                        evidence.append(f"Bearish candlestick pattern ({p}) — distribution")
+                        evidence.append(f"Bearish candlestick pattern ({p_name}) — distribution")
                         break
 
         final_score = min(10.0, max(0.0, raw_score))

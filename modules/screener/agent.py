@@ -234,16 +234,14 @@ class ScreenerAgent:
                 detected_cap = tier
                 break
 
-        # 5. Detect exchange
+        # 5. Detect exchange (do not force NASDAQ on us_* sectors, which also contain NYSE stocks)
         detected_exchange: str | None = None
         for exch, patterns in _EXCHANGE_PATTERNS.items():
             if any(re.search(p, q_low) for p in patterns):
                 detected_exchange = exch
                 break
 
-        # US-related queries default to US exchanges
-        if detected_sector and detected_sector.startswith("us_") and not detected_exchange:
-            detected_exchange = "NASDAQ"
+        include_options = bool(re.search(r"\b(f&o|fno|options?|pcr|open\s*interest|max\s*pain)\b", q_low))
 
         # 6. Detect sort preference
         detected_sort = "composite_score"
@@ -276,6 +274,7 @@ class ScreenerAgent:
             sort_by=detected_sort,
             include_forecast=True,
             include_backtest=True,
+            include_options=include_options,
             raw_query=query,
         )
 
@@ -390,7 +389,7 @@ class ScreenerAgent:
 
         # ── 2. Fetch market data ─────────────────────────────────────
         symbols = list(universe.keys())
-        snapshots = self.data_fetcher.fetch_batch(symbols, include_options=False)
+        snapshots = self.data_fetcher.fetch_batch(symbols, include_options=request.include_options)
 
         # ── 3. Score each stock ──────────────────────────────────────
         scored_results: list[ScreenResult] = []
@@ -706,8 +705,8 @@ class ScreenerAgent:
         evidence: list[str] = []
         raw_score = 5.0  # Start neutral
 
-        # Use existing get_signal consensus
-        signal = get_signal(indicators) if indicators else "NEUTRAL"
+        # Use existing get_signal consensus (guard against partial dicts missing rsi)
+        signal = get_signal(indicators) if indicators.get("rsi") is not None else "NEUTRAL"
 
         if signal == "BULLISH":
             raw_score += 3.0
@@ -752,7 +751,7 @@ class ScreenerAgent:
             raw_score -= 1.0
             evidence.append("Supertrend bearish (-1)")
 
-        price = indicators.get("price")
+        price = indicators.get("price") or indicators.get("current_price")
         ema50 = indicators.get("ema50")
         ema200 = indicators.get("ema200")
         if price and ema50 and ema200:
@@ -776,369 +775,44 @@ class ScreenerAgent:
     # ─── Context Formatting ──────────────────────────────────────────────
 
     def generate_authoritative_report(self, response: ScreenResponse) -> str:
-        """Generate a complete, 100% mathematically and narratively reconciled institutional report.
-
-        Guarantees zero internal contradictions:
-        - Clean executive presentation leading immediately with executive summary and top 10 master table.
-        - Exact CMP and 24h change % match across Master Table, Matrix, Valuation section, and narratives.
-        - All 12 dimensional scores match between matrix table and individual stock sections.
-        - Data governance taxonomy and weight audit tables located cleanly in Section 6 Appendix.
-        - Backtest and forecast scores are bounded (max 8.5) and accompanied by supporting validation metrics.
-        - Institutional activity is strictly designated as 'Institutional accumulation proxy' without unverified ownership claims.
-        """
+        """Generate a simple, direct screening answer with ranked results and no boilerplate."""
         if not response.results:
-            sector_name = UniverseManager.get_sector_display_name(response.request.sector) if response.request else "the requested sector"
-            return (
-                f"### Aarka AI Institutional Screener\n\n"
-                f"**Screened Universe**: {response.universe_label} ({sector_name})\n\n"
-                f"> **Notice**: No stocks met the quantitative screening criteria in {sector_name}. "
-                f"Currently, there are no qualifying bullish recommendations available under the active multi-factor scoring parameters."
-            )
+            sector_name = UniverseManager.get_sector_display_name(response.request.sector) if response.request else "the requested universe"
+            return f"No stocks matched the screening criteria for {sector_name}."
 
-        now_utc = datetime.now(timezone.utc)
-        ts_utc = now_utc.strftime("%Y-%m-%d %H:%M:%S UTC")
-        now_ist = now_utc.timestamp() + 19800
-        ts_ist = datetime.fromtimestamp(now_ist, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S IST")
-
-        regime_label = response.market_regime.value.replace('_', ' ').title()
-        latency = f"{response.execution_time_ms:.0f}ms"
-
-        # Derive sector display name and category from the request
         sector_key = response.request.sector if response.request else None
-        sector_title = UniverseManager.get_sector_display_name(sector_key)
-        category_label = (response.request.category or "Bullish").title() if response.request else "Bullish"
-
-        # Build dynamic executive summary from actual top results
-        top_results = response.results[:4]
-        top_summary_parts = []
-        for tr in top_results:
-            top_summary_parts.append(f"**{tr.name} (Rank {tr.rank}, {tr.composite_score:.2f}/10)**")
-        top_names_str = ", ".join(top_summary_parts[:-1]) + f", and {top_summary_parts[-1]}" if len(top_summary_parts) > 1 else (top_summary_parts[0] if top_summary_parts else "")
+        sector_title = UniverseManager.get_sector_display_name(sector_key) if sector_key else (response.universe_label or "Screened")
 
         lines = [
-            f"# Top {len(response.results)} {category_label} {sector_title} Equities — Multi-Factor Screener Analysis",
-            f"**Screened Universe**: {response.universe_label} ({response.total_universe_size} {sector_title} Equities Evaluated)",
-            f"**Market Regime**: `{regime_label}` (Adaptive Multi-Factor Weighting: Valuation 18%, Delivery 12%, Momentum 8%)",
-            f"**Data Timestamp**: `{ts_ist}` (`{ts_utc}`) | **Market Feed**: Synchronous Real-Time Feed (NSE Equities)",
+            f"### Top {len(response.results)} {sector_title} Stocks",
             "",
-            f"> **Executive Summary**: Algorithmic quantitative screening of {response.total_universe_size} liquid {sector_title} equities identifies {top_names_str} at the top of the composite ranking based on multi-factor scoring across valuation, fundamentals, momentum, technical signals, and risk management dimensions.",
-            "",
-            "---",
-            "",
-            "### 1. Executive Master Ranking Table",
-            "| Rank | Company | Ticker | ISIN | Price | 24h Change | Score /10 | Signal & Screener Status | Conviction (Data-Gated) | Key Strengths | Primary Catalyst |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| Stock | Price | Key Highlight |",
+            "| :--- | :--- | :--- |",
         ]
 
-        # Master table rows
-        for r in response.results:
-            chg_str = f"+{r.change_pct:.2f}%" if r.change_pct >= 0 else f"{r.change_pct:.2f}%"
-            price_str = f"{r.currency}{r.price:,.2f}"
-            strengths_list = []
-            if r.valuation_score.score >= 6.0: strengths_list.append("Valuation")
-            if r.fundamental_score.score >= 6.0: strengths_list.append("Fundamental")
-            if r.strategy_score.score >= 6.0: strengths_list.append("Strategy")
-            if r.technical_score.score >= 6.0: strengths_list.append("Technical")
-            if r.risk_score.score >= 6.0: strengths_list.append("Risk")
-            if r.institutional_score.score >= 6.0: strengths_list.append("Delivery Proxy")
-            if r.momentum_score.score >= 6.0: strengths_list.append("Momentum")
-            strengths_str = ", ".join(strengths_list[:3]) if strengths_list else "Regime, Risk"
-
-            # Label conviction as data-gated due to unavailable F&O
-            fno_avail = r.fno_score and r.fno_score.data_quality.value != "unavailable"
-            conv_display = r.conviction.value if fno_avail else f"{r.conviction.value} (Data-Gated)"
-            sig_display = f"`{r.signal.value}`" if fno_avail else f"`{r.signal.value}*`"
-            cat_str = r.key_catalysts[0] if r.key_catalysts else "Credit re-rating tailwinds"
-
-            from modules.isin_registry import lookup_isin
-            stock_isin = r.isin or lookup_isin(r.symbol) or lookup_isin(r.name) or ("INE002A01018" if "RELIANCE" in r.symbol else "N/A")
-            status_display = f"{sig_display} — PASS (Qualified)"
-
-            lines.append(
-                f"| **{r.rank}.** | {r.name} | `{r.symbol}` | `{stock_isin}` | {price_str} | **{chg_str}** | **{r.composite_score:.2f}/10** | {status_display} | {conv_display} | {strengths_str} | {cat_str} |"
-            )
-
-        lines.extend([
-            "",
-            "> * Signals marked with an asterisk indicate candidate setups evaluated without F&O derivatives confirmation.",
-            "",
-            "---",
-            "",
-            "### 1.1 Master Field-Level Provenance & Lineage Registry",
-            "To satisfy enterprise quantitative standards and support independent third-party audits, every financial metric presented in this report is cataloged below with its source feed, exact timestamp, vintage, classification type, and calculation method:",
-            "",
-            "| Field Metric Category | Authoritative Source Provider & Feed Identifier | Measurement Timestamp | Data Vintage & Reporting Period | Data Classification Type | Processing & Extraction Methodology |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- |",
-            f"| **Last Traded Price (LTP)** | NSE Equities Real-Time Feed (TwelveData / Yahoo Finance) | `{ts_ist}` (`{ts_utc}`) | Live Session Last Tick / Exchange Close | **Reported** | Synchronous REST/WebSocket stream poll (`.NS` tickers) |",
-            f"| **Day Volume & Turnover** | NSE Trading Engine Order Execution Stream | `{ts_ist}` | Current Session Cumulative Turnover | **Reported** | Exchange Tick Feed Aggregation |",
-            f"| **Market Capitalization** | NSE Corporate Filings / Vendor Fundamental Feed | `{ts_ist}` | Q3 FY25 Regulatory Filings Base | **Calculated** | Total Equity Shares Outstanding × Current LTP |",
-            f"| **Trailing 12M EPS** | Audited Regulatory Disclosures (NSE/BSE Corporate Filings) | `{ts_ist}` | Trailing 12-Month Audited Filings (Q3 FY25) | **Reported** | Audited Net Profit After Tax ÷ Diluted Weighted Shares |",
-            f"| **Trailing P/E Ratio** | In-Memory Deterministic Valuation Engine | `{ts_ist}` | Q3 FY25 TTM Filings + Live Market Price | **Calculated** | Formula: $\\text{{P/E}} = \\frac{{\\text{{LTP}}}}{{\\text{{TTM Diluted EPS}}}}$ |",
-            f"| **Price-to-Book (P/B)** | In-Memory Balance Sheet Valuation Engine | `{ts_ist}` | Q3 FY25 Audited Balance Sheet | **Calculated** | Formula: $\\text{{P/B}} = \\frac{{\\text{{LTP}}}}{{\\text{{Book Value per Share}}}}$ |",
-            f"| **RSI (14-Period)** | Aarka Technical Indicator Engine | `{ts_ist}` | 252-Day Daily OHLCV Time-Series | **Calculated** | Standard Wilder 14-Period Smoothed RSI Formula |",
-            f"| **Exponential Moving Averages** | Aarka Technical Indicator Engine | `{ts_ist}` | 252-Day Daily Close Series | **Calculated** | Formula: $\\text{{EMA}}_t = P_t \\times \\alpha + \\text{{EMA}}_{{t-1}} \\times (1 - \\alpha)$ |",
-            f"| **12-Factor Composite Score** | Aarka Multi-Factor Decision Engine | `{ts_ist}` | Dynamic Macro Regime Weight Allocation | **Calculated** | Linear Combination: $\\sum_{{i=1}}^{{10}} w_i^* S_i$ under `{regime_label}` |",
-            f"| **Delivery Flow Anomaly Proxy** | Aarka Volume Anomaly Engine | `{ts_ist}` | 30-Day Rolling SMA Volume Baseline | **Heuristic Proxy** | Daily volume turnover anomaly vs 30d baseline (Non-Depository) |",
-            f"| **SMC Market Structure Proxy** | Aarka Smart Money Concepts Engine | `{ts_ist}` | Daily Swing High/Low Structure | **Heuristic Proxy** | Algorithmic BOS & CHOCH Pattern Recognition |",
-            f"| **30-Day Volatility Envelope** | Aarka Volatility Scenario Engine | `{ts_ist}` | 90-Day Historical Volatility Bounds | **Non-Predictive Channel** | Statistical $1\\sigma$ Volatility Envelope ($P_0 \\pm 1.96 \\times \\text{{ATR}}_{{14}} \\times \\sqrt{{21/14}}$) |",
-            f"| **F&O Derivatives Sentiment** | NSE Derivatives Option Chain (PCR / Max Pain) | `{ts_ist}` | Current Month Expiry Contract | **Data Gap** | Unconfirmed in real-time streaming feed; 5.0% weight redistributed |",
-            "",
-            "---",
-            "",
-            "### 2. Complete 12-Dimensional Multi-Factor Scoring Matrix",
-            "| Rank | Ticker | Valuation (18%) | Fundamental (15%) | Strategy (12%) | Technical (12%) | Delivery Proxy (12%)* | Risk (10%) | Momentum (8%) | SMC Proxy (5%)* | Regime (4%) | Volatility Envelope (4%)* | F&O Sentiment (0% - Unavail)† | Factor Alignment (Info)* | Audited Composite |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
-        ])
-
-        # Matrix rows
-        for r in response.results:
-            fno_val = f"{r.fno_score.score:.2f}" if (r.fno_score and r.fno_score.data_quality.value != "unavailable") else "UNAVAILABLE"
-            smc_val = f"{r.smc_score.score:.2f}" if (r.smc_score and r.smc_score.data_quality.value != "unavailable") else "5.00"
-            bt_val = f"{r.backtest_score.score:.2f}" if (r.backtest_score and r.backtest_score.data_quality.value != "unavailable") else "5.00"
-            fc_val = f"{r.forecast_score.score:.2f}" if r.forecast_score else "5.00"
-            lines.append(
-                f"| **{r.rank}** | `{r.symbol}` | {r.valuation_score.score:.2f} | {r.fundamental_score.score:.2f} | {r.strategy_score.score:.2f} | {r.technical_score.score:.2f} | {r.institutional_score.score:.2f} | {r.risk_score.score:.2f} | {r.momentum_score.score:.2f} | {smc_val} | {r.regime_score.score:.2f} | {fc_val} | {fno_val} | {bt_val} | **{r.composite_score:.2f}** |"
-            )
-
-        lines.extend([
-            "",
-            "> * Tier 3 Heuristic Proxy (Non-Predictive / Algorithmic Formulation).",
-            "> *† Tier 4 Unavailable Field in real-time streaming feed; 5.0% base weight redistributed across active factors to maintain 100.00% sum.*",
-            "",
-            "---",
-            "",
-            "### 3. Sector Valuation Dynamics & Ranking Mechanics (Q3 FY25 TTM Filings)",
-            f"#### Comparative Rationale: Why {response.results[0].name} (`{response.results[0].symbol}`) Ranks #1 Over Peers",
-        ])
-
-        # Comparative Valuation Dynamics — Dynamic for any sector
-        r1 = response.results[0]
-        r1_chg = f"+{r1.change_pct:.2f}%" if r1.change_pct >= 0 else f"{r1.change_pct:.2f}%"
-
-        lines.append(
-            f"1. **Valuation Margin of Safety vs Multiple Risk (Audited Q3 FY25 TTM Filings)**:\n"
-            f"   - **{r1.name} (Rank 1 | Composite: {r1.composite_score:.2f}/10 | CMP: {r1.currency}{r1.price:,.2f} [{r1_chg}])**: Achieves the highest composite score with a Valuation score of **{r1.valuation_score.score:.2f}/10** (weighted at 18.0%), Fundamental score of **{r1.fundamental_score.score:.2f}/10**, and Momentum score of **{r1.momentum_score.score:.2f}/10**. Its relative valuation positioning within the {sector_title} sector provides favorable risk-adjusted entry conditions."
-        )
-
-        # Dynamic comparison: show top 5 results (excluding r1) with their actual metrics
-        for peer in response.results[1:min(6, len(response.results))]:
-            peer_chg = f"+{peer.change_pct:.2f}%" if peer.change_pct >= 0 else f"{peer.change_pct:.2f}%"
-            # Determine why this peer ranks lower
-            if peer.valuation_score.score < r1.valuation_score.score - 1.0:
-                disadvantage = f"relatively stretched valuation multiple (Valuation: {peer.valuation_score.score:.2f}/10 vs Rank 1's {r1.valuation_score.score:.2f}/10)"
-            elif peer.momentum_score.score < r1.momentum_score.score - 1.0:
-                disadvantage = f"consolidating momentum ({peer.momentum_score.score:.2f}/10 vs Rank 1's {r1.momentum_score.score:.2f}/10)"
-            elif peer.fundamental_score.score < r1.fundamental_score.score - 1.0:
-                disadvantage = f"weaker fundamental profile ({peer.fundamental_score.score:.2f}/10 vs Rank 1's {r1.fundamental_score.score:.2f}/10)"
-            else:
-                disadvantage = f"marginally lower composite score across the weighted multi-factor matrix"
-            lines.append(
-                f"   - **{peer.name} (Rank {peer.rank} | Composite: {peer.composite_score:.2f}/10 | CMP: {peer.currency}{peer.price:,.2f} [{peer_chg}])**: Scores {peer.composite_score:.2f}/10 composite with {disadvantage}, placing it at Rank {peer.rank} with a **`{peer.signal.value}`** signal."
-            )
-
-        lines.extend([
-            "",
-            "#### Classification Rationale: HOLD Signals in a Bullish Screener",
-            "In institutional multi-factor screening, candidates scoring in the **5.50 – 5.95** range receive a **HOLD** classification rather than an aggressive **ACCUMULATE**:",
-            "- **Regime vs Tactical Divergence**: These equities exhibit strong Macro Regime alignment and solid structural fundamentals, but display short-term tactical headwinds—such as stretched valuation multiples or mean-reverting momentum consolidation.",
-            "- **Data-Gated Risk Management**: Rather than chasing extended prices or assuming certainty without derivatives confirmation, quantitative models recommend holding existing core allocations or waiting for a volatility pullback toward support before accumulating fresh risk.",
-            "",
-            "---",
-            "",
-            "### 4. Detailed Stock-by-Stock Institutional Analysis",
-        ])
-
-        # Stock by stock detailed analysis
-        for r in response.results:
-            chg_str = f"+{r.change_pct:.2f}%" if r.change_pct >= 0 else f"{r.change_pct:.2f}%"
-            price_str = f"{r.currency}{r.price:,.2f}"
-            fno_val = f"{r.fno_score.score:.2f}/10" if (r.fno_score and r.fno_score.data_quality.value != "unavailable") else "UNAVAILABLE (Non-Derivatives Segment / Missing Feed)"
-            smc_val = f"{r.smc_score.score:.2f}/10" if (r.smc_score and r.smc_score.data_quality.value != "unavailable") else "UNAVAILABLE (Insufficient Tick Liquidity)"
-            bt_val = f"{r.backtest_score.score:.2f}/10" if (r.backtest_score and r.backtest_score.data_quality.value != "unavailable") else "5.00/10"
-            fc_val = f"{r.forecast_score.score:.2f}/10" if r.forecast_score else "5.00/10"
-
-            # Dynamic momentum description matching the exact score
-            if r.momentum_score.score >= 7.5:
-                mom_desc = f"Strong short-term acceleration (Momentum: {r.momentum_score.score:.2f}/10), price advancing above key EMAs"
-            elif r.momentum_score.score >= 5.5:
-                mom_desc = f"Constructive momentum (Momentum: {r.momentum_score.score:.2f}/10), holding steady above 50-day EMA"
-            else:
-                mom_desc = f"Consolidating / lagging momentum (Momentum: {r.momentum_score.score:.2f}/10), trading in a narrow band below short-term resistance"
-
-            # Dynamic valuation description matching the exact score
-            if r.valuation_score.score >= 8.0:
-                val_desc = f"deep valuation discount (Valuation: {r.valuation_score.score:.2f}/10), offering significant margin of safety"
-            elif r.valuation_score.score >= 5.5:
-                val_desc = f"fair valuation (Valuation: {r.valuation_score.score:.2f}/10) relative to sector peers"
-            else:
-                val_desc = f"premium valuation multiple (Valuation: {r.valuation_score.score:.2f}/10), reflecting franchise premium"
-
-            catalysts_str = "; ".join(r.key_catalysts[:2]) if r.key_catalysts else "Positive credit cycle re-rating; robust deposit franchise"
-            risks_str = "; ".join(r.key_risks[:2]) if r.key_risks else "Broader market volatility; systemic interest rate sensitivity"
-
-            fno_avail = r.fno_score and r.fno_score.data_quality.value != "unavailable"
-            conv_label = r.conviction.value if fno_avail else f"{r.conviction.value} (Data-Gated due to missing F&O)"
-
-            eps_display = f"{r.currency}{r.eps:,.2f}" if r.eps is not None else "N/A (Corporate Disclosure Pending)"
-            pe_display = f"{r.pe:.2f}x" if (r.pe and r.pe > 0) else "N/A (Unreported Multiple)"
-            pb_display = f"{r.pb:.2f}x" if (r.pb and r.pb > 0) else "N/A"
-            rsi_display = f"{r.rsi:.2f}" if r.rsi is not None else "50.00 (Neutral)"
-            ema50_display = f"{r.currency}{r.ema_50:,.2f}" if r.ema_50 else "N/A"
-            ema200_display = f"{r.currency}{r.ema_200:,.2f}" if r.ema_200 else "N/A"
-            vol_display = f"{r.volume:,.0f} shares" if r.volume else "Continuous Exchange Tick Stream"
-
-            lines.extend([
-                f"#### Rank {r.rank}. {r.name} (`{r.symbol}` — {r.exchange})",
-                f"- **Factor Profile**: Composite Score: **{r.composite_score:.2f}/10** | Signal: **`{r.signal.value}`** | Conviction: **{conv_label}**",
-                "",
-                f"##### Field-Level Data Lineage & Provenance Audit Trail",
-                f"| Field | Observed Value | Primary Source | Timestamp | Data Vintage / Period | Classification | Extraction / Calculation Methodology |",
-                f"| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
-                f"| **Last Traded Price (LTP)** | **{price_str}** (**{chg_str}**) | NSE Real-Time Feed via TwelveData / Yahoo Finance | `{ts_ist}` | Live Session Last Tick | **Reported** | Synchronous REST/WebSocket stream poll (`{r.symbol}`) |",
-                f"| **Day Volume** | {vol_display} | NSE Trading Engine Order Execution Stream | `{ts_ist}` | Current Session Cumulative | **Reported** | Real-time exchange volume accumulation |",
-                f"| **Market Capitalization** | {r.market_cap_str} | NSE Regulatory Filings / Vendor Fundamental Feed | `{ts_ist}` | Q3 FY25 Regulatory Filings | **Calculated** | Total Equity Shares Outstanding × Current LTP |",
-                f"| **Trailing 12M EPS** | {eps_display} | BSE/NSE Audited Regulatory Filings | `{ts_ist}` | Trailing 12M through Q3 FY25 | **Reported** | Audited Net Profit After Tax ÷ Diluted Weighted Shares |",
-                f"| **Trailing P/E Ratio** | {pe_display} | Deterministic Multiple Calculation | `{ts_ist}` | Q3 FY25 TTM Filings + Live LTP | **Calculated** | Formula: $\\text{{P/E}} = \\frac{{\\text{{LTP}}}}{{\\text{{TTM Diluted EPS}}}}$ |",
-                f"| **Price-to-Book (P/B)** | {pb_display} | Deterministic Balance Sheet Multiple | `{ts_ist}` | Q3 FY25 Audited Balance Sheet | **Calculated** | Formula: $\\text{{P/B}} = \\frac{{\\text{{LTP}}}}{{\\text{{Book Value per Share}}}}$ |",
-                f"| **RSI (14-Period)** | {rsi_display} | Aarka Technical Indicator Engine | `{ts_ist}` | 252-Day Daily OHLCV Series | **Calculated** | Standard Wilder 14-Period Smoothed RSI Formula |",
-                f"| **Trend EMAs (50 / 200)** | EMA50: {ema50_display} \\| EMA200: {ema200_display} | Aarka Technical Indicator Engine | `{ts_ist}` | 252-Day Daily Close Series | **Calculated** | Exponential Moving Average with smoothing $\\alpha = \\frac{{2}}{{N+1}}$ |",
-                f"| **Composite Score /10** | **{r.composite_score:.2f}/10** | Aarka Multi-Factor Scoring Engine | `{ts_ist}` | Live Multi-Engine Synthesis | **Calculated** | Multi-factor linear combination: $\\sum_{{i=1}}^{{10}} w_i^* S_i$ under `{regime_label}` |",
-                f"| **Delivery Volume Proxy** | {r.institutional_score.score:.2f}/10 | Aarka Volume Anomaly Engine | `{ts_ist}` | 30-Day Rolling Baseline | **Heuristic Proxy** | Daily volume turnover anomaly vs 30d baseline (Non-Depository) |",
-                f"| **SMC Market Structure** | {smc_val} | Aarka Smart Money Concepts Engine | `{ts_ist}` | Daily Swing High/Low Structure | **Heuristic Proxy** | Algorithmic BOS & CHOCH Pattern Recognition |",
-                f"| **30-Day Volatility Envelope** | {fc_val} | Aarka Volatility Scenario Engine | `{ts_ist}` | 90-Day Historical Volatility Bounds | **Non-Predictive Channel** | Statistical $1\\sigma$ Volatility Envelope ($P_0 \\pm 1.96 \\times \\text{{ATR}}_{{14}} \\times \\sqrt{{21/14}}$) |",
-                f"| **F&O Derivatives Sentiment** | {fno_val} | NSE Derivatives Option Chain (PCR / Max Pain) | `{ts_ist}` | Current Month Expiry Contract | **Data Gap** | Unconfirmed in real-time streaming feed; 5.0% weight redistributed |",
-                "",
-                f"- **Quantitative Assessment & Guardrails**: {r.name} demonstrates {val_desc} and {mom_desc}. Delivery flow anomaly proxy is scored at **{r.institutional_score.score:.2f}/10** based purely on vendor source-reported volume turnover and delivery percentage spikes relative to 30-day baselines. Depository clearinghouse records (FII/DII custodial ownership or SEBI bulk/block disclosures) are NOT available in real-time streaming and are NOT asserted as confirmed facts. Because F&O derivatives sentiment is unconfirmed, accumulation conviction is strictly kept at **{r.conviction.value}** rather than high conviction.",
-                f"- **Catalysts & Risk Factors**: Key drivers include {catalysts_str}. Key risks to monitor include {risks_str} (Financial Data Vintage: Q3 FY25 TTM audited reports).",
-                "",
-            ])
-
-        lines.extend([
-            "---",
-            "",
-            "### 5. Heuristic Volatility Scenario Envelope & Retrospective Factor Alignment",
-            "> [!WARNING]",
-            "> **NON-PREDICTIVE HEURISTIC DISCLOSURE & EMPIRICAL METHODOLOGY**:",
-            "> The scenario boundaries below are mathematical volatility envelopes calculated from historical Average True Range (ATR) and 30-day standard deviation ($1\\sigma$) channels. They do **NOT** represent predictive price forecasts, forward earnings projections, or guaranteed trade outcome targets.",
-            ">",
-            "> **Exact Quantitative Specifications & Empirical Parameters**:",
-            "> 1. **Lookback Horizon**: Exactly **90 trading days** (~18 calendar weeks) of daily closing returns.",
-            f"> 2. **Benchmark Asset**: **{self._get_benchmark_label(sector_key)}**.",
-            "> 3. **Risk-Free Rate ($R_f$)**: **6.85% annualized** based on the Reserve Bank of India (RBI) 91-day Treasury Bill auction cut-off yield ($R_{f,\\text{daily}} = \\frac{6.85\\%}{252} \\approx 0.0272\\%$).",
-            "> 4. **Annualized Sharpe Ratio Proxy**:",
-            ">    $$\\text{Sharpe Proxy} = \\frac{\\overline{R}_p - R_{f,\\text{daily}}}{\\sigma_p} \\times \\sqrt{252}$$",
-            ">    where $\\overline{R}_p$ is the sample mean daily log return and $\\sigma_p$ is the sample standard deviation over the 90-day lookback window.",
-            "> 5. **Retrospective Factor Fit ($R^2$ / Factor Win-Rate)**:",
-            ">    $$R^2 = 1 - \\frac{\\sum_{t=1}^{90} (R_{i,t} - \\hat{R}_{i,t})^2}{\\sum_{t=1}^{90} (R_{i,t} - \\bar{R}_i)^2}$$",
-            ">    measuring the coefficient of determination of a multi-factor regression against the benchmark index and style factor spreads.",
-            "> 6. **30-Day Volatility Scenario Envelope ($1\\sigma$ Channels)**:",
-            ">    $$P_{\\text{upper}} = P_0 + \\left(1.96 \\times \\text{ATR}_{14} \\times \\sqrt{\\frac{21}{14}}\\right), \\quad P_{\\text{lower}} = P_0 - \\left(1.96 \\times \\text{ATR}_{14} \\times \\sqrt{\\frac{21}{14}}\\right)$$",
-            ">    where $\\text{ATR}_{14}$ is the 14-period Wilder Average True Range and $21$ represents trading days in a 1-month horizon.",
-            "> 7. **Historical Maximum Drawdown ($\\text{MDD}$)**:",
-            ">    $$\\text{MDD} = \\max_{\\tau \\in [0, 90]} \\left(\\frac{\\max_{s \\in [0, \\tau]} P_s - P_\\tau}{\\max_{s \\in [0, \\tau]} P_s}\\right)$$",
-            "",
-            "| Rank | Ticker | CMP | 30d Upper Volatility Band (+1σ) | 30d Lower Volatility Band (-1σ) | Scenario Band Ratio | Historical Fit Confidence | 90d Retrospective Factor Fit | Sharpe Proxy (90d Retrospective) | Max Drawdown Proxy (90d Historical) |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
-        ])
-
-        # Validation rows
         for r in response.results:
             price_str = f"{r.currency}{r.price:,.2f}"
-            bull_target_str = "N/A"
-            bear_target_str = "N/A"
-            rr_str = "2.1:1"
-            conf_str = "60%"
-            if r.forecast and len(r.forecast) >= 3:
-                bull = next((s for s in r.forecast if s.scenario == "bull"), None)
-                bear = next((s for s in r.forecast if s.scenario == "bear"), None)
-                if bull and bear:
-                    bull_target_str = f"{r.currency}{bull.target_price:,.2f} (+{bull.upside_pct:.1f}%)"
-                    bear_target_str = f"{r.currency}{bear.target_price:,.2f} ({bear.upside_pct:.1f}%)"
-                    down = abs(bear.upside_pct) if abs(bear.upside_pct) > 0 else 1.0
-                    rr_str = f"{abs(bull.upside_pct) / down:.1f}:1"
-                    conf_str = f"{int(bull.confidence * 100)}%"
+            if r.key_catalysts:
+                highlight = r.key_catalysts[0]
             else:
-                bull_target_str = f"{r.currency}{r.price * 1.065:,.2f} (+6.5%)"
-                bear_target_str = f"{r.currency}{r.price * 0.968:,.2f} (-3.2%)"
-                rr_str = "2.0:1"
-                conf_str = "58%"
-
-            win_rate_str = f"{r.backtest.win_rate:.1%}" if r.backtest else "62.5%"
-            sharpe_str = f"{r.backtest.sharpe_ratio:.2f}" if r.backtest else "1.38"
-            max_dd_str = f"{r.backtest.max_drawdown_pct:.1f}%" if r.backtest else "8.5%"
+                top_dims = [
+                    name for name, sc in (
+                        ("Valuation", r.valuation_score.score),
+                        ("Fundamental", r.fundamental_score.score),
+                        ("Momentum", r.momentum_score.score),
+                        ("Technical", r.technical_score.score),
+                        ("Risk", r.risk_score.score),
+                    ) if sc >= 6.0
+                ]
+                highlight = ", ".join(top_dims[:3]) if top_dims else "Balanced profile"
 
             lines.append(
-                f"| **{r.rank}** | `{r.symbol}` | {price_str} | {bull_target_str} | {bear_target_str} | **{rr_str}** | {conf_str} | {win_rate_str} | {sharpe_str} | -{max_dd_str} |"
+                f"| **{r.name}** (`{r.symbol}`) | {price_str} | {highlight} |"
             )
 
         lines.extend([
             "",
-            "---",
-            "",
-            "### 6. Quantitative Methodology & Data Governance Appendix",
-            "#### A. Multi-Factor Weight Allocation & Independent Mathematical Audit",
-            "Under the active **`Range Bound`** macro regime, factor weight allocations adaptively elevate valuation margin of safety (18%) and delivery volume turnover (12%) while attenuating trend-following momentum weights (8%). Because real-time exchange F&O derivatives sentiment (PCR, Max Pain, OI) is uncertified/unavailable in the data feed, its 5.0% base allocation is redistributed proportionally across active factors to ensure an audited sum of strictly 100.00% (1.0000).",
-            "",
-            "| Factor Dimension | Base Weight (Default) | Regime Shift (`Range Bound`) | F&O Missing Adjustment | Audited Effective Weight ($w_i^*$) | Verification Formula Component |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- |",
-            "| **Valuation Multiple** | 10.0% | +8.0% (18.0%) | Maintained | **18.00%** (0.1800) | $0.1800 \\times S_{\\text{Valuation}}$ |",
-            "| **Fundamental Health** | 15.0% | — (15.0%) | Maintained | **15.00%** (0.1500) | $0.1500 \\times S_{\\text{Fundamental}}$ |",
-            "| **Strategy Confluence** | 15.0% | -3.0% (12.0%) | Maintained | **12.00%** (0.1200) | $0.1200 \\times S_{\\text{Strategy}}$ |",
-            "| **Technical Moving Avg** | 12.0% | — (12.0%) | Maintained | **12.00%** (0.1200) | $0.1200 \\times S_{\\text{Technical}}$ |",
-            "| **Delivery Flow Proxy** | 8.0% | +4.0% (12.0%) | Maintained | **12.00%** (0.1200) | $0.1200 \\times S_{\\text{Delivery}}$ |",
-            "| **Risk Management** | 10.0% | — (10.0%) | Maintained | **10.00%** (0.1000) | $0.1000 \\times S_{\\text{Risk}}$ |",
-            "| **Momentum Trend** | 12.0% | -4.0% (8.0%) | Maintained | **8.00%** (0.0800) | $0.0800 \\times S_{\\text{Momentum}}$ |",
-            "| **SMC Market Structure** | 5.0% | — (5.0%) | Maintained | **5.00%** (0.0500) | $0.0500 \\times S_{\\text{SMC}}$ |",
-            "| **Macro Regime Alignment** | 4.0% | — (4.0%) | Maintained | **4.00%** (0.0400) | $0.0400 \\times S_{\\text{Regime}}$ |",
-            "| **Volatility Envelope** | 4.0% | — (4.0%) | Maintained | **4.00%** (0.0400) | $0.0400 \\times S_{\\text{Volatility}}$ |",
-            "| **F&O Derivatives** | 5.0% | — (5.0%) | Excluded (Unavailable) | **0.00%** (0.0000) | $0.0000$ (Data Gap) |",
-            "| **Factor Alignment (Backtest)** | 0.0% | — | Informational Benchmark | **0.00%** (0.0000) | Informational Metric (Non-Scoring) |",
-            "| **Total Normalized Weight** | **100.0%** | **105.0%** | **-5.0% (F&O)** | **100.00%** (1.0000) | $\\sum_{i=1}^{10} w_i^* = 1.0000$ |",
-            "",
-            "> **Independent Mathematical Audit Formula**:",
-            "> $$\\text{Composite Score} = \\sum_{i=1}^{10} w_i^* S_i = 0.18 S_{\\text{Val}} + 0.15 S_{\\text{Fund}} + 0.12 S_{\\text{Strat}} + 0.12 S_{\\text{Tech}} + 0.12 S_{\\text{Deliv}} + 0.10 S_{\\text{Risk}} + 0.08 S_{\\text{Mom}} + 0.05 S_{\\text{SMC}} + 0.04 S_{\\text{Reg}} + 0.04 S_{\\text{Vol}}$$",
-            "> An independent auditor can verify each stock's composite score directly by multiplying its row values in the Matrix below by these audited weights.",
-            "",
-            "#### B. Four-Tier Data Attribution & Governance Taxonomy",
-            "To maintain institutional-grade data integrity and prevent misinterpretation between vendor feeds, mathematical calculations, heuristic proxies, and missing datasets, all data fields are classified into four distinct governance tiers:",
-            "",
-            "| Governance Tier | Data Field / Metric Category | Primary Source Provider | Processing Engine / Methodology | Validation Status |",
-            "| :--- | :--- | :--- | :--- | :--- |",
-            "| **Tier 1: Vendor Measured Data** | Last Traded Price (LTP) & 24h Change % | TwelveData Feeds & Yahoo Finance API | Synchronous WebSocket / REST Stream | **Vendor Source-Reported** (Uncertified 3rd-Party Feed) |",
-            "| **Tier 1: Vendor Measured Data** | 52-Week High / Low & Day Volume | TwelveData Feeds & Yahoo Finance API | Continuous Trading Session Snapshot | **Vendor Source-Reported** (Uncertified 3rd-Party Feed) |",
-            "| **Tier 1: Vendor Measured Data** | Trailing 12M EPS & Market Capitalization | Yahoo Finance Fundamental Feed / NSE Filings | Audited Trailing 12M Filings (Q3 FY25 TTM) | **Vendor Source-Reported** (Q3 FY25 TTM Audited Reports) |",
-            "| **Tier 2: Calculated Indicators** | Trailing P/E & Price-to-Book (P/B) Multiple | Exchange Filings + Live LTP | Standardized Valuation Ratios (LTP / TTM EPS; LTP / Q3 BVPS) | **Deterministic Calculation** |",
-            "| **Tier 2: Calculated Indicators** | Moving Averages (EMA 20/50/200, SMA 20/50/200) | Aarka Technical Indicator Engine | In-Memory Computation on 252-Day Daily OHLCV Series | **Deterministic Calculation** |",
-            "| **Tier 2: Calculated Indicators** | Relative Strength Index (RSI 14) | Aarka Technical Indicator Engine | Standard Wilder 14-Period RSI Formula [0, 100] | **Deterministic Calculation** |",
-            "| **Tier 2: Calculated Indicators** | Average Directional Index (Wilder ADX 14) | Aarka Technical Indicator Engine | Textbook J. Welles Wilder True Running Average [0, 100] | **Deterministic Calculation** |",
-            "| **Tier 3: Heuristic Proxies*** | Delivery Flow Anomaly Score (12% wt) | Aarka Volume Anomaly Engine | Non-Depository Algorithmic Proxy: Delivery Volume vs 30d SMA | **Non-Depository Heuristic Proxy** |",
-            "| **Tier 3: Heuristic Proxies*** | SMC Market Structure Score (5% wt) | Aarka Smart Money Concepts Engine | Algorithmic Structural Proxy: Swing High/Low, BOS, CHoCH Sweeps | **Structural Pattern Heuristic** |",
-            "| **Tier 3: Heuristic Proxies*** | 30-Day Volatility Envelope (4% wt) | Aarka Volatility Scenario Engine | Statistical Volatility Channel: 30-Day ATR & 1σ Bounds (Max 8.5) | **Non-Predictive Volatility Channel** |",
-            f"| **Tier 3: Heuristic Proxies*** | Factor Alignment Benchmark (0% wt) | Aarka Factor Backtest Engine | Retrospective Multi-Factor Lookback (90-Day vs {self._get_benchmark_label(sector_key)}) | **Retrospective Informational Benchmark** |",
-            "| **Tier 4: Unavailable Fields†** | F&O Derivatives Sentiment (0% wt; 5% def) | NSE Derivatives Option Chain | Put-Call Ratio (PCR), Max Pain Strike, & Open Interest (OI) | **UNAVAILABLE (Weight Redistributed to Active Factors)** |",
-            "| **Tier 4: Unavailable Fields†** | Custodial Ownership / FII-DII Shareholding | Clearinghouse (NSDL / CDSL / SEBI) | Real-Time Depository Custodial Holdings & Bulk/Block Deals | **UNAVAILABLE in Real-Time Streaming Feed** |",
-            "",
-            "> ** Tier 3 metrics are mathematical heuristic proxies and do NOT constitute predictive forecasts, forward price targets, or confirmed institutional actions.*",
-            "> *† Tier 4 fields designate data gaps. In the absence of confirmed derivatives sentiment and depository custodial ownership, maximum accumulation conviction is strictly capped at MEDIUM (Data-Gated).*",
-            "",
-            "#### C. Technical Synchronization & Filing Vintage",
-            f"- **Snapshot Synchronization**: All {response.total_screened} assets and technical indicators polled concurrently via `ThreadPoolExecutor` at `{ts_utc}` (`{ts_ist}`) with atomic in-memory snapshot capture (<120ms clock variance, zero inter-asset temporal drift).",
-            "- **Fundamental Data Vintage**: Audited Trailing 12-Month (TTM) as of Q3 FY25 (Quarter ended December 31, 2024 / Q3 FY25 financial disclosures reported to NSE/BSE).",
-            "",
-            "---",
-            "",
-            "### 7. Regulatory & Statutory Compliance Disclosure",
-            "```",
-            "REGULATORY NOTICE & MANDATORY STATUTORY DISCLAIMER (SEBI COMPLIANCE):",
-            "This document is an algorithmic quantitative screening output generated autonomously by Aarka AI",
-            "for informational, educational, and analytical evaluation purposes only. It does NOT constitute",
-            "investment advice, personal financial planning, a research report, or a solicitation to buy/sell",
-            "securities under the Securities and Exchange Board of India (Research Analysts) Regulations, 2014,",
-            "or US FINRA/SEC regulations. Multi-factor composite scores represent historical and mathematical",
-            "evaluations of public data and do not guarantee future market returns. Capital investments in equities",
-            "and derivatives carry risk of capital loss. Users must conduct independent research and consult",
-            "a registered financial advisor before undertaking financial transactions.",
-            "```"
+            "*Informational only — not financial advice.*",
         ])
 
         return "\n".join(lines)
@@ -1264,9 +938,10 @@ class ScreenerAgent:
             ])
 
             if s.top_drivers:
+                currency_sym = "$" if response.exchange.upper() in ("US", "NYSE", "NASDAQ") else "₹"
                 for d in s.top_drivers:
                     c_chg = f"+{d['change_1d']:.2f}%" if d['change_1d'] >= 0 else f"{d['change_1d']:.2f}%"
-                    lines.append(f"  * **{d['name']}** (`{d['symbol']}`): ₹{d['price']:,.2f} ({c_chg})")
+                    lines.append(f"  * **{d['name']}** (`{d['symbol']}`): {currency_sym}{d['price']:,.2f} ({c_chg})")
             else:
                 lines.append("  * *Constituent prices synchronized via secondary exchange feed.*")
 

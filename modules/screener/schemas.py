@@ -201,6 +201,7 @@ class ScreenRequest(BaseModel):
     sort_by: str = Field(default="composite_score", description="Sort field")
     include_forecast: bool = True
     include_backtest: bool = False
+    include_options: bool = False
     portfolio_aware: bool = False
     min_composite_score: float = Field(default=0.0, ge=0.0, le=10.0)
     raw_query: str | None = Field(default=None, description="Original natural language query")

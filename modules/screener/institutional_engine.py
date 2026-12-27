@@ -101,8 +101,10 @@ class InstitutionalEngine:
             roe_pct = roe * 100 if abs(roe) < 1 else roe
             if roe_pct > 15:
                 proxy_signals += 1
-        if debt_eq is not None and debt_eq < 0.5:
-            proxy_signals += 1
+        if debt_eq is not None:
+            debt_eq_ratio = debt_eq / 100.0 if debt_eq > 10.0 else debt_eq
+            if debt_eq_ratio < 0.5:
+                proxy_signals += 1
         if div_yield is not None:
             yield_pct = div_yield * 100 if div_yield < 1 else div_yield
             if yield_pct > 1.0:

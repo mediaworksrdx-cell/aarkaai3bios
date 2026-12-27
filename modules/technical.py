@@ -104,6 +104,8 @@ def compute_indicators(
     try:
         tk = yf.Ticker(symbol)
         hist = tk.history(period=period)
+        if not hist.empty:
+            hist = hist.dropna(subset=["Close", "High", "Low"])
         if hist.empty or len(hist) < 50:
             logger.warning("Insufficient history for %s (%d rows)", symbol, len(hist))
             return None
@@ -154,6 +156,21 @@ def compute_indicators(
         current_price = round(float(close.iloc[-1]), 2)
         prev_close_price = round(float(close.iloc[-2]), 2)
 
+        # Classic Pivot Points & Swing Support / Resistance Levels
+        prev_high = float(high.iloc[-2])
+        prev_low = float(low.iloc[-2])
+        pivot_point = round((prev_high + prev_low + prev_close_price) / 3.0, 2)
+        support_1 = round(2 * pivot_point - prev_high, 2)
+        resistance_1 = round(2 * pivot_point - prev_low, 2)
+        support_2 = round(pivot_point - (prev_high - prev_low), 2)
+        resistance_2 = round(pivot_point + (prev_high - prev_low), 2)
+        support_3 = round(prev_low - 2 * (prev_high - pivot_point), 2)
+        resistance_3 = round(prev_high + 2 * (pivot_point - prev_low), 2)
+        swing_low_20d = round(float(low.tail(20).min()), 2)
+        swing_high_20d = round(float(high.tail(20).max()), 2)
+        swing_low_50d = round(float(low.tail(50).min()), 2)
+        swing_high_50d = round(float(high.tail(50).max()), 2)
+
         # Price position relative to Bollinger Bands (0–1 scale)
         bb_width = bb_upper_val - bb_lower_val
         bb_position = round((current_price - bb_lower_val) / bb_width, 2) if bb_width > 0 else 0.5
@@ -162,6 +179,18 @@ def compute_indicators(
             "symbol": symbol,
             "current_price": current_price,
             "prev_close": prev_close_price,
+            # Support & Resistance / Pivots
+            "pivot_point": pivot_point,
+            "support_1": support_1,
+            "support_2": support_2,
+            "support_3": support_3,
+            "resistance_1": resistance_1,
+            "resistance_2": resistance_2,
+            "resistance_3": resistance_3,
+            "swing_low_20d": swing_low_20d,
+            "swing_high_20d": swing_high_20d,
+            "swing_low_50d": swing_low_50d,
+            "swing_high_50d": swing_high_50d,
             # RSI
             "rsi": rsi_val,
             # MACD
@@ -304,11 +333,23 @@ def format_technical_summary(symbol: str, indicators: dict, signal: str) -> str:
     atr_val = indicators.get("atr", max(price * 0.015, 1.0))
     vol_val = indicators.get("volume", 100000)
 
+    sr_block = ""
+    if indicators.get("pivot_point") is not None:
+        sr_block = (
+            f"\n"
+            f"  Pivot Point: {currency}{indicators['pivot_point']}\n"
+            f"  Support Levels: S1={currency}{indicators.get('support_1')} | S2={currency}{indicators.get('support_2')} | S3={currency}{indicators.get('support_3')}\n"
+            f"  Resistance Levels: R1={currency}{indicators.get('resistance_1')} | R2={currency}{indicators.get('resistance_2')} | R3={currency}{indicators.get('resistance_3')}\n"
+            f"  20D Swing Range: Low {currency}{indicators.get('swing_low_20d')} – High {currency}{indicators.get('swing_high_20d')}\n"
+            f"  50D Swing Range: Low {currency}{indicators.get('swing_low_50d')} – High {currency}{indicators.get('swing_high_50d')}\n"
+        )
+
     return (
         f"📊 TECHNICAL ANALYSIS — {symbol}\n"
         f"{'='*45}\n"
         f"  Price: {currency}{price}\n"
         f"  Signal: {'🟢' if signal == 'BULLISH' else '🔴' if signal == 'BEARISH' else '🟡'} {signal}\n"
+        f"{sr_block}"
         f"\n"
         f"  RSI (14): {rsi} — {rsi_label}\n"
         f"  {macd_desc}\n"

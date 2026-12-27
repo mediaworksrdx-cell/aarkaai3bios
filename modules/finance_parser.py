@@ -121,14 +121,28 @@ def _labeled(text: str, aliases: Sequence[str], kinds: Optional[Sequence[str]] =
     return best[1] if best else None
 
 
+_LIST_ITEM_RE = re.compile(
+    r"(?P<num>" + _NUM + r")"
+    r"(?:\s*(?P<scale>crores?|cr|lakhs?|lacs?|thousand|million|mn|billion|bn|trillion|tn|[klmb])\b)?",
+    re.IGNORECASE,
+)
+
+
 def _number_list(text: str, aliases: Sequence[str]) -> Optional[List[float]]:
     low = text.lower()
     for alias in aliases:
         m = re.search(re.escape(alias) + r"\s*(?:of|are|is|=|:)?\s*\[?\s*((?:" + _NUM +
-                      r")(?:\s*[a-z₹$]{0,6}\s*(?:,|;|and|then|\s)\s*(?:" + _NUM + r"))+)", low)
+                      r")(?:\s*[a-z₹$]{0,10}\s*(?:,|;|and|then|\s)\s*(?:₹|rs\.?|\$)?\s*(?:" + _NUM + r"))+(?:\s*[a-z]{1,10}\b)?)", low)
         if m:
-            nums = re.findall(_NUM, m.group(1))
-            vals = [_to_float(n) for n in nums]
+            vals: List[float] = []
+            for im in _LIST_ITEM_RE.finditer(m.group(1)):
+                v = _to_float(im.group("num"))
+                sc = (im.group("scale") or "").lower()
+                if sc:
+                    attached = im.start("scale") == im.end("num")
+                    if len(sc) > 1 or attached:
+                        v *= _SCALE[sc]
+                vals.append(v)
             if len(vals) >= 2:
                 return vals
     return None
@@ -481,8 +495,8 @@ _TRIGGERS: List[Tuple[str, str, Callable[[str], ParsedCalc]]] = [
 # Concept keys (for conceptual grounding when no numbers are present)
 CONCEPT_KEYS: Dict[str, str] = {
     "option_strategy": "option_strategy", "black_scholes": "black_scholes", "bond": "bond_price",
-    "cagr": "cagr", "emi": "emi", "sip": "sip", "irr": "irr", "npv": "npv", "wacc": "wacc",
-    "capm": "capm", "ddm": "ddm", "fcfe": "fcfe", "fcff": "fcff", "dupont": "dupont",
+    "cagr": "cagr", "emi": "emi", "sip": "sip", "irr": "irr", "npv": "npv", "payback": "payback",
+    "wacc": "wacc", "capm": "capm", "ddm": "ddm", "fcfe": "fcfe", "fcff": "fcff", "dupont": "dupont",
     "debt_to_ebitda": "debt_to_ebitda", "interest_coverage": "interest_coverage",
     "enterprise_value": "enterprise_value", "pe_ratio": "pe_ratio", "real_return": "real_return",
     "position_size": "position_size", "risk_reward": "risk_reward", "compound": "compound_interest",

@@ -175,9 +175,9 @@ class BacktestEngine:
         profit_factor = gross_profit / gross_loss if gross_loss > 0 else 1.0
 
         # ─── Sharpe Proxy ────────────────────────────────────────────
-        # Simplified: avg_return / volatility proxy
+        # Annualized swing-trade Sharpe proxy (per-trade return / ATR vol scaled by sqrt(12))
         if atr_pct > 0:
-            sharpe_proxy = (avg_return * math.sqrt(252)) / (atr_pct * math.sqrt(252))
+            sharpe_proxy = (avg_return / atr_pct) * math.sqrt(12)
             sharpe_proxy = round(sharpe_proxy, 2)
         else:
             sharpe_proxy = 0.0

@@ -259,7 +259,7 @@ class CodeModeExecutor:
         with tempfile.TemporaryDirectory(prefix="aarkaa_box_", ignore_cleanup_errors=True) as temp_dir:
             temp_path = Path(temp_dir)
             try:
-                os.chmod(temp_dir, 0o777)
+                os.chmod(temp_dir, 0o755)
             except Exception:
                 pass
 
@@ -267,7 +267,7 @@ class CodeModeExecutor:
             with open(script_path, "w", encoding="utf-8") as f:
                 f.write(runner_code)
             try:
-                os.chmod(script_path, 0o666)
+                os.chmod(script_path, 0o644)
             except Exception:
                 pass
 
@@ -371,6 +371,10 @@ class CodeModeExecutor:
                     time.sleep(0.05)
 
                 reader_thread.join(timeout=2.0)
+                try:
+                    proc.wait(timeout=2.0)
+                except Exception:
+                    pass
                 stderr = proc.stderr.read()
 
                 if proc.returncode != 0 and stderr:
@@ -426,31 +430,5 @@ class CodeModeExecutor:
 
     @staticmethod
     def validate_code(code: str) -> tuple[bool, str | None]:
-        try:
-            tree = ast.parse(code)
-        except SyntaxError as e:
-            return False, f"Syntax Error: {e}"
-
-        forbidden_imports = {'os', 'sys', 'subprocess', 'socket', 'shutil', 'pathlib', 'importlib', '__import__'}
-        forbidden_builtins = {'exec', 'eval', 'compile', '__import__', 'open', 'globals', 'locals'}
-
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    base = alias.name.split('.')[0]
-                    if base in forbidden_imports:
-                        return False, f"Forbidden import: {base}"
-            elif isinstance(node, ast.ImportFrom):
-                if node.module:
-                    base = node.module.split('.')[0]
-                    if base in forbidden_imports:
-                        return False, f"Forbidden import: {base}"
-            elif isinstance(node, ast.Call):
-                if isinstance(node.func, ast.Name):
-                    if node.func.id in forbidden_builtins:
-                        return False, f"Forbidden builtin: {node.func.id}"
-            elif isinstance(node, ast.Attribute):
-                if node.attr in {'__class__', '__subclasses__', '__builtins__'}:
-                    return False, f"Forbidden attribute: {node.attr}"
-
-        return True, None
+        is_valid, reason = _sp_validate_python_ast(code)
+        return (True, None) if is_valid else (False, reason)

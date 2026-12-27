@@ -485,22 +485,12 @@ export function ChatProvider({ children, user }: { children: React.ReactNode; us
         );
 
         for await (const chunk of stream) {
-          const delta = chunk.token ?? chunk.content ?? chunk.text;
-          if (delta && typeof delta === 'string') {
-            accumulated += delta;
-            if (userSettings.streamingResponses !== false) {
-              setConversations(prev =>
-                prev.map(c => {
-                  if (c.id === convId) {
-                    const msgs = c.messages.map(m =>
-                      m.id === assistantMsgId ? { ...m, content: accumulated } : m
-                    );
-                    return { ...c, messages: msgs };
-                  }
-                  return c;
-                })
-              );
-            }
+          if (chunk.type === 'final' || chunk.type === 'final_response') {
+            if (chunk.content) accumulated = chunk.content;
+            if (chunk.response) accumulated = chunk.response;
+            if (chunk.model_used) finalModel = chunk.model_used;
+          } else if (chunk.type === 'error' && chunk.detail) {
+            throw new Error(chunk.detail);
           } else if (chunk.type === 'approval_request') {
             const approvalReq: ToolApprovalRequest = chunk.payload || chunk;
             setConversations(prev =>
@@ -608,12 +598,24 @@ export function ChatProvider({ children, user }: { children: React.ReactNode; us
                 return c;
               })
             );
-          } else if (chunk.type === 'final' || chunk.type === 'final_response') {
-            if (chunk.content) accumulated = chunk.content;
-            if (chunk.response) accumulated = chunk.response;
-            if (chunk.model_used) finalModel = chunk.model_used;
-          } else if (chunk.type === 'error' && chunk.detail) {
-            throw new Error(chunk.detail);
+          } else {
+            const delta = chunk.token ?? chunk.content ?? chunk.text;
+            if (delta && typeof delta === 'string') {
+              accumulated += delta;
+              if (userSettings.streamingResponses !== false) {
+                setConversations(prev =>
+                  prev.map(c => {
+                    if (c.id === convId) {
+                      const msgs = c.messages.map(m =>
+                        m.id === assistantMsgId ? { ...m, content: accumulated } : m
+                      );
+                      return { ...c, messages: msgs };
+                    }
+                    return c;
+                  })
+                );
+              }
+            }
           }
         }
 

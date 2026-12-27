@@ -16,9 +16,6 @@
 
 FROM python:3.11.8-slim AS base
 
-# Remove shell to prevent shell escapes from within the sandbox
-RUN rm -f /bin/sh /bin/bash /bin/dash /usr/bin/env /usr/bin/python3.11
-
 # Install only the minimal financial/numeric libraries needed
 # No pip, no setuptools, no wheel in the final image
 RUN pip install --no-cache-dir \
@@ -34,12 +31,12 @@ RUN pip install --no-cache-dir \
   && find /usr/local/lib -name "*.pyc" -delete \
   && find /usr/local/lib -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
 
-# Create non-root sandbox user
+# Create non-root sandbox user and workspace tmpfs mountpoint (mounted as tmpfs by docker run)
 RUN groupadd --gid 10001 sandbox \
-  && useradd --uid 10001 --gid 10001 --no-create-home --shell /sbin/nologin sandbox
-
-# Create workspace tmpfs mountpoint (will be mounted as tmpfs by docker run)
-RUN mkdir -p /workspace && chown 10001:10001 /workspace
+  && useradd --uid 10001 --gid 10001 --no-create-home --shell /sbin/nologin sandbox \
+  && mkdir -p /workspace && chown 10001:10001 /workspace \
+  # Remove shells as the very last RUN step to prevent shell escapes from within the sandbox
+  && rm -f /bin/sh /bin/bash /bin/dash /usr/bin/env /usr/bin/python3.11
 
 # Drop to non-root
 USER 10001:10001

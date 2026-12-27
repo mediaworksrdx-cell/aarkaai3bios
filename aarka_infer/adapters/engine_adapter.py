@@ -19,8 +19,37 @@ logger = logging.getLogger("aarka_infer.adapter.engine")
 class AarkaaLegacyAdapter:
     """Provides backward-compatible interface for modules/aarkaa_engine.py callers."""
 
+    _bg_loop: Optional[asyncio.AbstractEventLoop] = None
+    _bg_thread: Optional[Any] = None
+    _bg_lock: Optional[Any] = None
+
     def __init__(self):
         self.engine = AarkaInferEngine.get_instance()
+
+    @classmethod
+    def _ensure_bg_loop(cls) -> asyncio.AbstractEventLoop:
+        """Maintain a single persistent background event loop so singleton engine primitives never cross loops."""
+        import threading
+        if cls._bg_lock is None:
+            cls._bg_lock = threading.Lock()
+        with cls._bg_lock:
+            if cls._bg_loop is None or cls._bg_loop.is_closed():
+                ready = threading.Event()
+                loop_holder: list[asyncio.AbstractEventLoop] = []
+
+                def _loop_runner():
+                    loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(loop)
+                    loop_holder.append(loop)
+                    ready.set()
+                    loop.run_forever()
+
+                t = threading.Thread(target=_loop_runner, daemon=True, name="aarka_infer_bg_loop")
+                t.start()
+                ready.wait(timeout=5.0)
+                cls._bg_loop = loop_holder[0]
+                cls._bg_thread = t
+            return cls._bg_loop
 
     def generate(
         self,
@@ -68,27 +97,21 @@ class AarkaaLegacyAdapter:
             stop=stop or ["<|im_end|>", "<|endoftext|>"],
         )
 
-        def _producer_thread():
-            new_loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(new_loop)
+        bg_loop = self._ensure_bg_loop()
 
-            async def _run():
+        async def _run():
+            try:
                 await self.engine.initialize()
                 async for tok in self.engine.generate_stream(prompt, params=params):
                     if stop_event.is_set():
                         break
                     token_queue.put(tok)
-
-            try:
-                new_loop.run_until_complete(_run())
             except Exception as e:
                 logger.error("Error in AarkaaLegacyAdapter sync stream: %s", e)
             finally:
                 token_queue.put(None)
-                new_loop.close()
 
-        thread = threading.Thread(target=_producer_thread, daemon=True)
-        thread.start()
+        asyncio.run_coroutine_threadsafe(_run(), bg_loop)
 
         try:
             while True:
@@ -119,26 +142,10 @@ class AarkaaLegacyAdapter:
             yield tok
 
     def _run_coroutine_sync(self, coro):
-        """Safely executes an async coroutine synchronously, even if an event loop is already running in the current thread."""
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = None
-
-        if loop is not None and loop.is_running():
-            import concurrent.futures
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                def _in_thread():
-                    new_loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(new_loop)
-                    try:
-                        return new_loop.run_until_complete(coro)
-                    finally:
-                        new_loop.close()
-                return pool.submit(_in_thread).result()
-        else:
-            local_loop = self._get_or_create_loop()
-            return local_loop.run_until_complete(coro)
+        """Safely executes an async coroutine synchronously on the persistent background loop."""
+        bg_loop = self._ensure_bg_loop()
+        future = asyncio.run_coroutine_threadsafe(coro, bg_loop)
+        return future.result()
 
     def _get_or_create_loop(self) -> asyncio.AbstractEventLoop:
         """Retrieves or starts a compatible event loop for sync callers."""

@@ -251,12 +251,43 @@ def npv(rate: float, cash_flows: Sequence[float]) -> CalcResult:
                       [f"t={t}: {cf:g} / (1+{r:g})^{t} = {pv:.4f}" for t, (cf, pv) in enumerate(zip(cfs, pvs))])
 
 
+def _discounted_sum(cfs: Sequence[float], ts: Sequence[float], r: float) -> float:
+    """Overflow/underflow-safe Σ CF_i / (1 + r)^t_i for r > -1."""
+    base = 1.0 + r
+    if base <= 0.0:
+        raise FinanceDomainError(f"rate must be > -100%, got {r:.6%}")
+    log_b = math.log(base)
+    total = 0.0
+    # Track highest-t non-zero term that would overflow when r -> -1+
+    overflow_t = -1.0
+    overflow_cf = 0.0
+    for cf, t in zip(cfs, ts):
+        if cf == 0.0:
+            continue
+        if t == 0.0:
+            total += cf
+            continue
+        exp_arg = -t * log_b
+        if exp_arg > 700.0:
+            if t >= overflow_t:
+                overflow_t = t
+                overflow_cf = cf
+            continue
+        if exp_arg < -700.0:
+            continue
+        total += cf * math.exp(exp_arg)
+    if overflow_t >= 0.0:
+        return math.copysign(1e300, overflow_cf)
+    return total
+
+
 def irr(cash_flows: Sequence[float]) -> CalcResult:
     cfs = _series("cash_flows", cash_flows, 2)
     if not (any(c < 0 for c in cfs) and any(c > 0 for c in cfs)):
         raise FinanceDomainError("IRR requires at least one negative and one positive cash flow")
     sign_changes = sum(1 for a, b in zip(cfs, cfs[1:]) if a * b < 0)
-    f = lambda r: sum(cf / (1.0 + r) ** t for t, cf in enumerate(cfs))
+    ts = [float(t) for t in range(len(cfs))]
+    f = lambda r: _discounted_sum(cfs, ts, r)
     lo, hi = _expand_bracket(f, -0.999999, 1.0, 1e6)
     root = _solve_root(f, lo, hi)
     assumptions = []
@@ -276,7 +307,7 @@ def xirr(cash_flows: Sequence[float], dates: Sequence[date], day_count: float) -
     ts = [(d - d0).days / dc for d in dates]
     if not (any(c < 0 for c in cfs) and any(c > 0 for c in cfs)):
         raise FinanceDomainError("XIRR requires both negative and positive cash flows")
-    f = lambda r: sum(cf / (1.0 + r) ** t for cf, t in zip(cfs, ts))
+    f = lambda r: _discounted_sum(cfs, ts, r)
     lo, hi = _expand_bracket(f, -0.999999, 1.0, 1e6)
     root = _solve_root(f, lo, hi)
     return CalcResult("XIRR", "Solve Σ CF_i / (1 + r)^((d_i - d_0)/D) = 0",
@@ -676,12 +707,16 @@ def bond_price(face_value: float, coupon_rate: float, yield_rate: float, years: 
 
 def bond_ytm(price: float, face_value: float, coupon_rate: float, years: float, frequency: int) -> CalcResult:
     p = _positive("price", price)
-    f = lambda y: bond_price(face_value, coupon_rate, y, years, frequency).outputs["price"] - p
-    lo, hi = _expand_bracket(f, -0.99 * frequency + 1e-9 if frequency else -0.99, 1.0, 1e3)
+    fv = _positive("face_value", face_value)
+    c = _non_negative("coupon_rate", coupon_rate)
+    t = _positive("years", years)
+    m = int(_positive("frequency", frequency))
+    f = lambda y: bond_price(fv, c, y, t, m).outputs["price"] - p
+    lo, hi = _expand_bracket(f, -0.99, 1.0, 1e3)
     y = _solve_root(f, lo, hi)
     return CalcResult("Bond Yield to Maturity", "Solve P = Σ C/(1+y/m)^k + F/(1+y/m)^n for y",
-                      {"price": p, "face_value": float(face_value), "coupon_rate": float(coupon_rate),
-                       "years": float(years), "frequency": float(frequency)},
+                      {"price": p, "face_value": fv, "coupon_rate": c,
+                       "years": t, "frequency": float(m)},
                       {"ytm": y, "ytm_pct": y * 100.0})
 
 
@@ -785,7 +820,9 @@ def option_strategy_payoff(legs: Sequence[Dict[str, Any]]) -> CalcResult:
         elif fa * fb < 0:
             breakevens.append(a + (b - a) * (-fa) / (fb - fa))
     last, flast = pts[-1], vals[-1]
-    if slope_up != 0 and flast * slope_up < 0:
+    if flast == 0 and last not in breakevens:
+        breakevens.append(last)
+    elif slope_up != 0 and flast * slope_up < 0:
         breakevens.append(last - flast / slope_up)
     return CalcResult("Option Strategy Payoff at Expiry", "Σ q_i (intrinsic_i(S_T) - premium_i)",
                       {"legs": [{"type": t, "strike": k, "premium": p, "quantity": q} for t, k, p, q in parsed]},

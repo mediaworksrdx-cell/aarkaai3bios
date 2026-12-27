@@ -29,7 +29,13 @@ class FinancialDataTool(Tool):
 
         try:
             if action == "financials":
-                statement_type = params.get("statement_type", "income_statement")
+                raw_type = str(params.get("statement_type", "income")).lower()
+                statement_map = {
+                    "income_statement": "income",
+                    "balance_sheet": "balance",
+                    "cash_flow": "cashflow",
+                }
+                statement_type = statement_map.get(raw_type, raw_type)
                 data = modules.fundamentals.get_financial_statements(symbol, statement_type)
                 return modules.fundamentals.format_fundamentals_context(data, "statement")
                 

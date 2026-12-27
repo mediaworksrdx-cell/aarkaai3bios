@@ -54,10 +54,30 @@ class MarketDataTool(Tool):
                 return f"Open Interest Summary for {symbol}: {str(data)}"
                 
             elif action == "iv":
-                # Extracts IV data from options chain
                 chain = modules.finance.get_options_chain(symbol)
-                iv_data = chain.get("iv", chain.get("implied_volatility", "N/A")) if isinstance(chain, dict) else "N/A"
-                return f"Implied Volatility for {symbol}: {str(iv_data)}"
+                if not isinstance(chain, dict) or "error" in chain:
+                    err = chain.get("error", "Unavailable") if isinstance(chain, dict) else "Unavailable"
+                    return f"Implied Volatility for {symbol}: Error ({err})"
+                call_ivs = [
+                    float(c["impliedVolatility"])
+                    for c in chain.get("calls", [])
+                    if isinstance(c.get("impliedVolatility"), (int, float)) and c["impliedVolatility"] > 0
+                ]
+                put_ivs = [
+                    float(p["impliedVolatility"])
+                    for p in chain.get("puts", [])
+                    if isinstance(p.get("impliedVolatility"), (int, float)) and p["impliedVolatility"] > 0
+                ]
+                all_ivs = call_ivs + put_ivs
+                if not all_ivs:
+                    return f"Implied Volatility for {symbol}: N/A"
+                avg_iv = sum(all_ivs) / len(all_ivs)
+                avg_call = sum(call_ivs) / len(call_ivs) if call_ivs else 0.0
+                avg_put = sum(put_ivs) / len(put_ivs) if put_ivs else 0.0
+                return (
+                    f"Implied Volatility for {symbol}: "
+                    f"Avg {avg_iv * 100:.2f}% (Calls: {avg_call * 100:.2f}%, Puts: {avg_put * 100:.2f}%)"
+                )
                 
             elif action == "pcr":
                 # Extracts PCR from OI summary

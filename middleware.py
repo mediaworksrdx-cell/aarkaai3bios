@@ -77,21 +77,26 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
         # Constant-time API key comparison
         key_valid = bool(API_KEY) and bool(provided_key) and hmac.compare_digest(provided_key, API_KEY)
 
-        # Validate Bearer token: API_KEY, ADMIN_BEARER_TOKEN, or valid unrevoked JWT access token
+        # Validate Bearer token or httpOnly aarkaai_token cookie
         bearer_valid = False
+        candidate_token = ""
         if auth_header.startswith("Bearer "):
-            bearer_token = auth_header[7:].strip()
+            candidate_token = auth_header[7:].strip()
+        elif request.cookies.get("aarkaai_token"):
+            candidate_token = request.cookies.get("aarkaai_token", "").strip()
+
+        if candidate_token:
             admin_bearer = os.getenv("AARKAAI_ADMIN_BEARER_TOKEN", "")
-            if bearer_token and (
-                hmac.compare_digest(bearer_token, API_KEY)
-                or (bool(admin_bearer) and hmac.compare_digest(bearer_token, admin_bearer))
+            if auth_header.startswith("Bearer ") and (
+                hmac.compare_digest(candidate_token, API_KEY)
+                or (bool(admin_bearer) and hmac.compare_digest(candidate_token, admin_bearer))
             ):
                 bearer_valid = True
-            elif bearer_token:
+            else:
                 try:
                     import jwt as pyjwt
                     from modules.auth import _is_token_revoked
-                    payload = pyjwt.decode(bearer_token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
+                    payload = pyjwt.decode(candidate_token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
                     jti = payload.get("jti", "")
                     if payload.get("type", "access") == "access" and (not jti or not _is_token_revoked(jti)):
                         bearer_valid = True
@@ -167,7 +172,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if path in {"/health", "/"}:
             return await call_next(request)
 
-        client_ip = request.client.host if request.client else "unknown"
+        # Resolve real client IP behind reverse proxy (X-Forwarded-For / X-Real-IP)
+        xff = request.headers.get("x-forwarded-for", "").strip()
+        if xff:
+            client_ip = xff.split(",")[0].strip()
+        elif request.headers.get("x-real-ip", "").strip():
+            client_ip = request.headers.get("x-real-ip", "").strip()
+        else:
+            client_ip = request.client.host if request.client else "unknown"
         now = time.time()
         cutoff = now - self.window
 
@@ -200,16 +212,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if r is not None:
             try:
                 key = f"rl:{client_ip}:{path}" if is_auth else f"rl:{client_ip}"
+                member = f"{now}:{uuid.uuid4().hex[:8]}"
                 pipe = r.pipeline()
                 pipe.zremrangebyscore(key, 0, cutoff)
                 pipe.zcard(key)
-                pipe.zadd(key, {str(now): now})
+                pipe.zadd(key, {member: now})
                 pipe.expire(key, int(self.window) + 1)
                 results = pipe.execute()
                 current_count = results[1]
 
                 if current_count >= effective_rpm:
-                    r.zrem(key, str(now))  # rollback the added entry
+                    r.zrem(key, member)  # rollback the added entry
                     logger.warning(
                         "Rate limit exceeded for %s on %s (%d/%d RPM)",
                         client_ip, path, current_count, effective_rpm,
@@ -347,11 +360,13 @@ class ResponseCacheMiddleware(BaseHTTPMiddleware):
             return {"type": "http.request", "body": body_bytes}
         request._receive = receive
 
-        # SEC-M6 FIX: Include user identity in cache key to prevent cross-user
-        # data leakage. Two different authenticated users with the same request
-        # body must get separate cache entries.
-        auth_header = request.headers.get("authorization", "anonymous")
-        cache_input = body_bytes + auth_header.encode("utf-8")
+        # Include full user/credential identity (Authorization header, httpOnly cookie,
+        # and API key header) in cache key to prevent cross-user data leakage.
+        auth_header = request.headers.get("authorization", "")
+        cookie_token = request.cookies.get("aarkaai_token", "")
+        api_key_hdr = request.headers.get(API_KEY_HEADER, "")
+        identity_scope = f"auth={auth_header}|cookie={cookie_token}|key={api_key_hdr}"
+        cache_input = body_bytes + b"|" + identity_scope.encode("utf-8")
         cache_key = hashlib.sha256(cache_input).hexdigest()
         redis_key = f"cache:response:{cache_key}"
 

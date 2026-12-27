@@ -460,6 +460,8 @@ def login_user(req: UserCreate):
         if not is_valid:
             _record_login_failure(clean_email)
             raise HTTPException(status_code=401, detail="Incorrect email or password")
+        if not user_doc.get("is_active", 1):
+            raise HTTPException(status_code=403, detail="Account is disabled")
         if needs_rehash:
             UserRepo.update_password_hash(user_doc["id"], get_password_hash(req.password))
         _clear_login_failures(clean_email)
@@ -600,11 +602,33 @@ _ALLOWED_OAUTH_HOSTS = {
 
 
 def _resolve_oauth_host(request: Request) -> str:
-    """Resolve and strictly validate request host against an exact allowlist."""
-    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-    clean_host = forwarded_host.split(":")[0].lower().strip()
-    if clean_host in _ALLOWED_OAUTH_HOSTS or clean_host.startswith(("192.168.", "10.")):
+    """Resolve and strictly validate request host against exact allowlist or strict RFC1918 IPv4."""
+    import ipaddress
+    forwarded_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").strip()
+    if not forwarded_host:
+        return ""
+    # Reject userinfo (@), path separators, whitespace, or control chars
+    if any(c in forwarded_host for c in ("@", "/", "\\", " ", "\t", "\r", "\n", "?", "#")):
+        return ""
+
+    parts = forwarded_host.split(":")
+    if len(parts) > 2:
+        return ""
+    clean_host = parts[0].lower().strip()
+    if len(parts) == 2:
+        if not parts[1].isdigit() or not (1 <= int(parts[1]) <= 65535):
+            return ""
+
+    if clean_host in _ALLOWED_OAUTH_HOSTS:
         return forwarded_host
+
+    # Strictly validate RFC1918 private IPv4 (10.0.0.0/8 or 192.168.0.0/16) — never match domains like '10.evil.com'
+    try:
+        ip_obj = ipaddress.IPv4Address(clean_host)
+        if ip_obj in ipaddress.IPv4Network("10.0.0.0/8") or ip_obj in ipaddress.IPv4Network("192.168.0.0/16"):
+            return forwarded_host
+    except ValueError:
+        pass
     return ""
 
 
@@ -717,9 +741,10 @@ async def github_callback(code: str, state: str, request: Request):
     from database import SessionLocal, UserAccount
     from modules.auth import create_access_token
 
-    # Validate CSRF state
+    # Validate CSRF state (constant-time)
+    import hmac as _hmac
     stored_state = request.cookies.get("oauth_state")
-    if not stored_state or stored_state != state:
+    if not stored_state or not _hmac.compare_digest(stored_state, state):
         raise HTTPException(status_code=403, detail="OAuth state mismatch — possible CSRF attack.")
     
     if not GITHUB_CLIENT_ID or not GITHUB_CLIENT_SECRET:
@@ -884,9 +909,10 @@ async def google_callback(code: str, state: str, request: Request):
     if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
         raise HTTPException(status_code=500, detail="Google OAuth credentials not configured.")
 
-    # Validate CSRF state
+    # Validate CSRF state (constant-time)
+    import hmac as _hmac
     stored_state = request.cookies.get("oauth_state")
-    if not stored_state or stored_state != state:
+    if not stored_state or not _hmac.compare_digest(stored_state, state):
         raise HTTPException(status_code=403, detail="OAuth state mismatch — possible CSRF attack.")
 
     # Retrieve PKCE code_verifier
@@ -956,7 +982,11 @@ async def google_callback(code: str, state: str, request: Request):
 async def google_token_verify(payload: GoogleAuthRequest):
     """Directly verify a Google ID token or Access Token from frontend / mobile SDK."""
     import httpx
+    from config import GOOGLE_CLIENT_ID
     from modules.auth import create_access_token
+
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=500, detail="Google OAuth client ID is not configured.")
 
     if not payload.id_token and not payload.access_token:
         raise HTTPException(status_code=400, detail="Either id_token or access_token must be provided.")
@@ -972,9 +1002,8 @@ async def google_token_verify(payload: GoogleAuthRequest):
             )
             if token_info_resp.status_code == 200:
                 data = token_info_resp.json()
-                from config import GOOGLE_CLIENT_ID
                 token_aud = data.get("aud", "")
-                if GOOGLE_CLIENT_ID and token_aud != GOOGLE_CLIENT_ID:
+                if token_aud != GOOGLE_CLIENT_ID:
                     raise HTTPException(
                         status_code=401,
                         detail="Invalid Google token: audience mismatch. Token was not issued for this application.",
@@ -985,6 +1014,21 @@ async def google_token_verify(payload: GoogleAuthRequest):
                 name = data.get("name") or data.get("given_name") or name
 
         if not email and payload.access_token:
+            # Verify access_token audience/azp via tokeninfo first to prevent confused-deputy attacks
+            access_info_resp = await client.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"access_token": payload.access_token},
+            )
+            if access_info_resp.status_code != 200:
+                raise HTTPException(status_code=401, detail="Invalid Google access token.")
+            access_info = access_info_resp.json()
+            token_aud = access_info.get("aud") or access_info.get("azp") or ""
+            if token_aud != GOOGLE_CLIENT_ID:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Invalid Google access token: audience mismatch. Token was not issued for this application.",
+                )
+
             user_info_resp = await client.get(
                 "https://www.googleapis.com/oauth2/v2/userinfo",
                 headers={"Authorization": f"Bearer {payload.access_token}"}
@@ -1425,30 +1469,44 @@ def submit_rlhf_feedback(
         if raw_conv_id.isdigit():
             resolved_conv_id = int(raw_conv_id)
 
-        # 2. Check MongoDB if enabled
+        # 2. Check MongoDB if enabled (strictly scoped to current_user.id to prevent IDOR)
         if config.MONGODB_URI:
             try:
                 from modules.mongo_repository import ConversationRepo
                 mongo_conv = ConversationRepo.get_latest_by_session(session_id=raw_conv_id, user_id=current_user.id)
-                if not mongo_conv:
-                    mongo_conv = ConversationRepo.get_latest_by_session(session_id=raw_conv_id)
                 if mongo_conv and "_id" in mongo_conv:
                     resolved_conv_id = str(mongo_conv["_id"])
             except Exception as e:
                 logger.error("Failed to lookup conversation by session_id in MongoDB: %s", e)
 
-        # 3. Check SQLite if not found in Mongo or in SQLite mode
+        # 3. Check SQLite if not found in Mongo or in SQLite mode (strictly scoped to current_user.id)
         if resolved_conv_id is None or isinstance(resolved_conv_id, int):
             session = SessionLocal()
             try:
+                if isinstance(resolved_conv_id, int):
+                    owned_by_id = (
+                        session.query(ConversationHistory)
+                        .filter(ConversationHistory.id == resolved_conv_id)
+                        .first()
+                    )
+                    if owned_by_id and owned_by_id.user_id != current_user.id:
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Forbidden: cannot submit RLHF feedback for another user's conversation.",
+                        )
                 latest_conv = (
                     session.query(ConversationHistory)
-                    .filter(ConversationHistory.session_id == raw_conv_id)
+                    .filter(
+                        ConversationHistory.session_id == raw_conv_id,
+                        ConversationHistory.user_id == current_user.id,
+                    )
                     .order_by(ConversationHistory.timestamp.desc())
                     .first()
                 )
                 if latest_conv:
                     resolved_conv_id = latest_conv.id
+            except HTTPException:
+                raise
             except Exception as e:
                 logger.error("Failed to lookup conversation by session_id in SQLite: %s", e)
             finally:

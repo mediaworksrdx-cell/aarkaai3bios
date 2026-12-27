@@ -48,9 +48,30 @@ export function clearToken(): void {
   }
 }
 
+export function isOAuthCookieSession(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem('aarka-oauth-cookie') === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setOAuthCookieSession(active: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (active) {
+      localStorage.setItem('aarka-oauth-cookie', 'true');
+    } else {
+      localStorage.removeItem('aarka-oauth-cookie');
+    }
+  } catch {}
+}
+
 export async function fetchVisitorToken(): Promise<{ access_token: string; token_type: string; user_id: string; name?: string }> {
   const res = await fetch('/auth/visitor-token', {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
     },
@@ -79,8 +100,9 @@ export async function* streamChat(
     'Accept': 'text/event-stream',
   };
   
+  const oauthCookieActive = isOAuthCookieSession();
   let token = authToken || getStoredToken();
-  if (!token) {
+  if (!token && !oauthCookieActive) {
     try {
       const visitor = await fetchVisitorToken();
       if (visitor?.access_token) {
@@ -112,6 +134,7 @@ export async function* streamChat(
   try {
     response = await fetch('/prompt/stream', {
       method: 'POST',
+      credentials: 'include',
       headers,
       body: JSON.stringify(payload),
       signal,
@@ -121,9 +144,10 @@ export async function* streamChat(
     throw err;
   }
 
-  // If token is expired or unauthorized, automatically fetch a fresh visitor token and retry once
+  // If token is expired or unauthorized, clear stale session and fall back to visitor token once
   if (response.status === 401) {
     clearToken();
+    setOAuthCookieSession(false);
     try {
       const visitor = await fetchVisitorToken();
       if (visitor?.access_token) {
@@ -132,6 +156,7 @@ export async function* streamChat(
         headers['Authorization'] = `Bearer ${token}`;
         response = await fetch('/prompt/stream', {
           method: 'POST',
+          credentials: 'include',
           headers,
           body: JSON.stringify(payload),
           signal,
@@ -211,8 +236,9 @@ export async function submitFeedbackApi(
   modelName: string = 'aarkaa-2.0'
 ): Promise<{ status: string; rlhf_id?: string }> {
   try {
+    const oauthCookieActive = isOAuthCookieSession();
     let token = getStoredToken();
-    if (!token) {
+    if (!token && !oauthCookieActive) {
       try {
         const visitor = await fetchVisitorToken();
         if (visitor?.access_token) {
@@ -236,6 +262,7 @@ export async function submitFeedbackApi(
 
     let res = await fetch('/api/rlhf', {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : getAuthHeaders()),
@@ -245,6 +272,7 @@ export async function submitFeedbackApi(
 
     if (res.status === 401) {
       clearToken();
+      setOAuthCookieSession(false);
       try {
         const visitor = await fetchVisitorToken();
         if (visitor?.access_token) {
@@ -252,6 +280,7 @@ export async function submitFeedbackApi(
           storeToken(token);
           res = await fetch('/api/rlhf', {
             method: 'POST',
+            credentials: 'include',
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
@@ -1173,8 +1202,9 @@ export function exportToMarkdown(title: string, content: string) {
  * Fetch User Settings from Backend with automatic 401 recovery
  */
 export async function fetchSettingsApi(): Promise<any> {
+  const oauthCookieActive = isOAuthCookieSession();
   let token = getStoredToken();
-  if (!token) {
+  if (!token && !oauthCookieActive) {
     try {
       const visitor = await fetchVisitorToken();
       if (visitor?.access_token) {
@@ -1185,22 +1215,24 @@ export async function fetchSettingsApi(): Promise<any> {
       return {};
     }
   }
-  if (!token) {
+  if (!token && !oauthCookieActive) {
     return {};
   }
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${token}`,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 
   try {
     let res = await fetch('/api/settings', {
       method: 'GET',
+      credentials: 'include',
       headers,
     });
 
     if (res.status === 401) {
       clearToken();
+      setOAuthCookieSession(false);
       try {
         const visitor = await fetchVisitorToken();
         if (visitor?.access_token) {
@@ -1209,6 +1241,7 @@ export async function fetchSettingsApi(): Promise<any> {
           headers['Authorization'] = `Bearer ${token}`;
           res = await fetch('/api/settings', {
             method: 'GET',
+            credentials: 'include',
             headers,
           });
         }
@@ -1229,8 +1262,9 @@ export async function fetchSettingsApi(): Promise<any> {
  * Update User Settings in Backend with automatic 401 retry and fallback
  */
 export async function updateSettingsApi(settings: Record<string, any>): Promise<any> {
+  const oauthCookieActive = isOAuthCookieSession();
   let token = getStoredToken();
-  if (!token) {
+  if (!token && !oauthCookieActive) {
     try {
       const visitor = await fetchVisitorToken();
       if (visitor?.access_token) {
@@ -1251,6 +1285,7 @@ export async function updateSettingsApi(settings: Record<string, any>): Promise<
 
   let res = await fetch('/api/settings', {
     method: 'PUT',
+    credentials: 'include',
     headers,
     body: JSON.stringify(settings),
   });
@@ -1258,6 +1293,7 @@ export async function updateSettingsApi(settings: Record<string, any>): Promise<
   // If token is expired or unauthorized (401), automatically fetch fresh visitor token and retry once
   if (res.status === 401) {
     clearToken();
+    setOAuthCookieSession(false);
     try {
       const visitor = await fetchVisitorToken();
       if (visitor?.access_token) {
@@ -1266,6 +1302,7 @@ export async function updateSettingsApi(settings: Record<string, any>): Promise<
         headers['Authorization'] = `Bearer ${token}`;
         res = await fetch('/api/settings', {
           method: 'PUT',
+          credentials: 'include',
           headers,
           body: JSON.stringify(settings),
         });
@@ -1314,6 +1351,7 @@ export async function submitToolApproval(
 
   const res = await fetch('/codemode/approve', {
     method: 'POST',
+    credentials: 'include',
     headers,
     body: JSON.stringify({
       approval_id: approvalId,
@@ -1342,6 +1380,7 @@ export async function fetchMcpServers(): Promise<{ status: string; servers: McpS
 
   const res = await fetch('/mcp/servers', {
     method: 'GET',
+    credentials: 'include',
     headers,
   });
 
@@ -1367,6 +1406,7 @@ export async function toggleMcpServer(
 
   const res = await fetch('/mcp/toggle', {
     method: 'POST',
+    credentials: 'include',
     headers,
     body: JSON.stringify({
       server_id: serverId,

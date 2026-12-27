@@ -111,44 +111,35 @@ class FinanceAgent(BaseAgent):
         if not is_timing_query:
             return None
 
-        exchange = "BSE" if "bse" in q_low else ("NYSE" if "nyse" in q_low else "NSE")
+        exchange = (
+            "BSE" if "bse" in q_low
+            else "NASDAQ" if "nasdaq" in q_low
+            else "NYSE" if "nyse" in q_low
+            else "NSE"
+        )
         info = market_datetime.market_session_info(exchange)
         open_status = market_datetime.is_market_open(exchange)
 
         if "holiday" in q_low:
             year = market_datetime.now(exchange).year
             holidays = market_datetime.get_trading_holidays(year, exchange)
-            status = market_datetime.holiday_calendar_status(year, exchange)
-            cal_note = "Verified official exchange calendar" if status["verified"] else "Awaiting live calendar sync"
-            lines = [
-                f"### {exchange} Trading Holidays ({year})",
-                f"- **Calendar Status:** {cal_note} ({status['source']})",
-                "\n| Date | Holiday | Day |",
-                "| :--- | :--- | :--- |",
-            ]
+            lines = [f"**{exchange} Holidays ({year})**"]
             if holidays:
                 for h in holidays:
-                    lines.append(f"| {h['date']} | {h['name']} | {h['day_of_week']} |")
+                    lines.append(f"- {h['date']} ({h['day_of_week']}): {h['name']}")
             else:
-                lines.append(f"| N/A | Official {year} exchange calendar not yet published by {exchange} | N/A |")
-            lines.append(finance_verifier.SEBI_DISCLAIMER)
+                lines.append(f"Official {year} holiday calendar not yet available for {exchange}.")
             return "\n".join(lines)
 
-        # Standard market session & hours query
+        tz_label = info["timezone"]
         lines = [
-            f"### {exchange} Trading Hours & Session Timings",
-            f"\nAll times are stated in exchange-local time (**{info['timezone']}**):\n",
-            f"- **Pre-Market Order Collection Session:** `{info['pre_market']} – {info.get('pre_open_order_end', '09:08')} IST`",
-            f"- **Pre-Market Order Matching & Buffer:** `{info.get('pre_open_order_end', '09:08')} – {info['market_open']} IST`",
-            f"- **Normal Equity Market Hours:** `{info['market_open']} – {info['market_close']} IST`",
-            f"- **Post-Market Closing Session:** `{info['market_close']} – {info['post_market']} IST`",
-            f"\n#### Current Exchange Status",
-            f"- **Current Time:** `{open_status['current_time']} ({open_status['timezone']})`",
-            f"- **Active Session:** `{open_status['session'].upper()}`",
-            f"- **Market Is Currently Open:** `{'YES' if open_status['is_open'] else 'NO'}`",
-            f"- **Next Trading Session Open:** `{open_status['next_open']}`",
-            finance_verifier.SEBI_DISCLAIMER,
+            f"**{exchange} Hours ({tz_label})**: {info['market_open']}–{info['market_close']} "
+            f"(Pre-market: {info['pre_market']}–{info['market_open']}, Post-market: {info['market_close']}–{info['post_market']})",
         ]
+        if "error" not in open_status:
+            lines.append(
+                f"Status: {'OPEN' if open_status['is_open'] else 'CLOSED'} ({open_status['session']}) | Next open: {open_status['next_open']}"
+            )
         return "\n".join(lines)
 
     def _handle_live_market_data_query(self, query: str) -> Optional[str]:
@@ -159,17 +150,16 @@ class FinanceAgent(BaseAgent):
             if not tickers:
                 return None
 
-            # Only intercept if user is explicitly querying current quotes/financials
             q_low = query.lower()
             wants_quote = any(k in q_low for k in ["quote", "cmp", "current price", "share price", "trading at", "fundamentals", "financials of"])
             if not wants_quote:
                 return None
 
             ticker = tickers[0]
-            data = finance.get_market_data(ticker)
-            if data and data.get("current_price"):
-                context = finance.format_finance_context(data)
-                return f"### Live Market Data: {ticker}\n\n{context}\n{finance_verifier.SEBI_DISCLAIMER}"
+            res = finance.get_market_data(ticker)
+            quote = (res.get("data") or {}).get(ticker) if isinstance(res, dict) else None
+            if quote and quote.get("price") is not None:
+                return finance.format_finance_context({ticker: quote})
         except Exception as exc:
             logger.debug("Live market data query check failed: %s", exc)
         return None
@@ -210,16 +200,10 @@ class FinanceAgent(BaseAgent):
                     **{k: v for k, v in parsed_calc.kwargs.items() if not k.startswith("_")}
                 )
             elif parsed_calc and not parsed_calc.complete:
-                # User requested a calculation but omitted required parameters
                 missing_str = ", ".join(f"`{m}`" for m in parsed_calc.missing)
-                ref = finance_calc.formula_reference(parsed_calc.calculator) or ""
                 clarification = (
-                    f"### {parsed_calc.calculator.upper()} Calculation — Missing Parameters\n\n"
-                    f"To calculate **{parsed_calc.calculator.upper()}**, the following required parameter(s) "
-                    f"must be provided: {missing_str}.\n\n"
-                    f"**Formula Reference:**\n$$\\text{{{ref}}}$$\n\n"
-                    f"Please provide the values so I can compute the exact step-by-step derivation."
-                    f"{finance_verifier.SEBI_DISCLAIMER}"
+                    f"**{parsed_calc.calculator.upper()} — Missing Parameters:** "
+                    f"Please provide {missing_str}."
                 )
                 memory.store_conversation(
                     user_id=user_id, session_id=session_id, query=query,

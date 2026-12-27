@@ -308,16 +308,34 @@ class _SourceHandlers:
             metadata: dict[str, Any] = {"data_type": data_type}
 
             if data_type == "portfolio":
-                from modules.mongo_repository import PortfolioRepo
-                holdings = PortfolioRepo.get_holdings(user_id)
+                from modules.mongo_client import get_mongo_db
+                db = get_mongo_db()
+                holdings = list(db.portfolio_holdings.find({"user_id": user_id})) if db is not None else []
+                if not holdings:
+                    from database import SessionLocal, PortfolioHolding
+                    sess = SessionLocal()
+                    try:
+                        rows = sess.query(PortfolioHolding).filter(PortfolioHolding.user_id == user_id).all()
+                        holdings = [{"symbol": r.symbol, "quantity": r.quantity, "avg_price": r.avg_price} for r in rows]
+                    finally:
+                        sess.close()
                 if holdings:
                     lines = [f"• {h.get('symbol', 'N/A')}: {h.get('quantity', 0)} shares @ {h.get('avg_price', 'N/A')}" for h in holdings]
                     result_text = "\n".join(lines)
                     metadata["description"] = f"{len(holdings)} holdings"
 
             elif data_type == "watchlist":
-                from modules.mongo_repository import WatchlistRepo
-                items = WatchlistRepo.get_items(user_id)
+                from modules.mongo_client import get_mongo_db
+                db = get_mongo_db()
+                items = list(db.watchlist_items.find({"user_id": user_id})) if db is not None else []
+                if not items:
+                    from database import SessionLocal, WatchlistItem
+                    sess = SessionLocal()
+                    try:
+                        rows = sess.query(WatchlistItem).filter(WatchlistItem.user_id == user_id).all()
+                        items = [{"symbol": r.symbol} for r in rows]
+                    finally:
+                        sess.close()
                 if items:
                     lines = [f"• {w.get('symbol', 'N/A')}" for w in items]
                     result_text = "\n".join(lines)
@@ -332,10 +350,21 @@ class _SourceHandlers:
                     metadata["description"] = f"{len(history)} recent conversations"
 
             elif data_type == "alerts":
-                from modules.mongo_repository import MarketAlertRepo
-                alerts = MarketAlertRepo.get_active(user_id)
+                from modules.mongo_client import get_mongo_db
+                db = get_mongo_db()
+                alerts = list(db.market_alerts.find({"user_id": user_id, "is_active": 1})) if db is not None else []
+                if not alerts:
+                    from database import SessionLocal, MarketAlert
+                    sess = SessionLocal()
+                    try:
+                        rows = sess.query(MarketAlert).filter(
+                            MarketAlert.user_id == user_id, MarketAlert.is_active == 1
+                        ).all()
+                        alerts = [{"symbol": r.symbol, "condition": r.condition, "target": r.threshold} for r in rows]
+                    finally:
+                        sess.close()
                 if alerts:
-                    lines = [f"• {a.get('symbol', 'N/A')}: {a.get('condition', 'N/A')} @ {a.get('target', 'N/A')}" for a in alerts]
+                    lines = [f"• {a.get('symbol', 'N/A')}: {a.get('condition', 'N/A')} @ {a.get('target', a.get('threshold', 'N/A'))}" for a in alerts]
                     result_text = "\n".join(lines)
                     metadata["description"] = f"{len(alerts)} active alerts"
 
@@ -403,10 +432,30 @@ class _SourceHandlers:
                     confidence=0.95,
                 )]
 
+            user_tier = sq.params.get("user_tier", "free")
+            allowed_intents, denied_msgs = pipeline.check_permissions(
+                user_id=user_id,
+                intents=intents,
+                user_tier=user_tier,
+                is_autonomous=True,
+                approval_context=sq.params.get("approval_context"),
+            )
+            if not allowed_intents:
+                elapsed = (time.perf_counter() - start) * 1000
+                return SourceResult(
+                    source=DataSource.FINANCIAL_TOOL,
+                    data="",
+                    confidence=0.0,
+                    latency_ms=elapsed,
+                    is_valid=False,
+                    error="; ".join(denied_msgs) or "Tool execution denied by permission policy",
+                )
+
             results = pipeline.execute_tools(
-                intents,
-                user_id="hybrid_router",
+                allowed_intents,
+                user_id=user_id,
                 session_id="hybrid_session",
+                approval_context=sq.params.get("approval_context"),
             )
             validated = pipeline.validate_results(results)
 
@@ -454,14 +503,14 @@ class _SourceHandlers:
 
     @staticmethod
     def execute_code(sq: SubQuery, user_id: str) -> SourceResult:
-        """Execute Python code in sandbox (reuses pipeline._execute_python_code)."""
+        """Execute Python code in hardened CodeModeExecutor sandbox with AST validation."""
+        import re as _re
         start = time.perf_counter()
         try:
-            from pipeline import _extract_python_code, _execute_python_code
-
             code = sq.params.get("code", "")
             if not code:
-                code = _extract_python_code(sq.query_text)
+                blocks = _re.findall(r"```(?:python|py)?\s*(.*?)```", sq.query_text or "", _re.DOTALL | _re.IGNORECASE)
+                code = blocks[0].strip() if blocks else ""
 
             if not code:
                 elapsed = (time.perf_counter() - start) * 1000
@@ -474,12 +523,46 @@ class _SourceHandlers:
                     error="No executable code found in query",
                 )
 
-            output = _execute_python_code(code)
+            from modules.security_policy import validate_python_ast
+            is_safe, reason = validate_python_ast(code)
+            if not is_safe:
+                elapsed = (time.perf_counter() - start) * 1000
+                return SourceResult(
+                    source=DataSource.CODE_EXECUTION,
+                    data="",
+                    confidence=0.0,
+                    latency_ms=elapsed,
+                    is_valid=False,
+                    error=f"Code blocked by security policy: {reason}",
+                )
+
+            from modules.code_mode import CodeModeExecutor, SandboxUnavailableError
+            from modules.tools import registry as _tool_registry
+            import config as _cfg
+            executor = CodeModeExecutor(
+                tool_registry=_tool_registry,
+                workspace_dir=str(_cfg.SAFE_WORK_DIR),
+            )
+            exec_res = executor.execute_code_block(
+                code=code,
+                namespace={},
+                user_id=user_id,
+                session_id="hybrid_session",
+            )
             elapsed = (time.perf_counter() - start) * 1000
+            if not exec_res.success:
+                return SourceResult(
+                    source=DataSource.CODE_EXECUTION,
+                    data="",
+                    confidence=0.0,
+                    latency_ms=elapsed,
+                    is_valid=False,
+                    error=exec_res.error or "Sandbox execution failed",
+                )
 
             return SourceResult(
                 source=DataSource.CODE_EXECUTION,
-                data=output,
+                data=exec_res.output,
                 confidence=1.0,
                 latency_ms=elapsed,
                 metadata={"code_length": len(code)},

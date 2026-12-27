@@ -39,7 +39,8 @@ jobs:
             -derivedDataPath Build/ \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" && echo '✅ BUILD SUCCEEDED' || echo '❌ BUILD FAILED'
+            CODE_SIGN_IDENTITY=""
+          echo '✅ BUILD SUCCEEDED'
 
       - name: List Build Products (Debug)
         run: ls -R ios-app/Build/Build/Products/Debug-iphonesimulator/ || true

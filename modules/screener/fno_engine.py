@@ -43,12 +43,23 @@ class FnOEngine:
         if not options:
             return ScoreBreakdown.unavailable(weight=0.05)
 
+        oi_summary = options.get("oi_summary") if isinstance(options.get("oi_summary"), dict) else {}
+        chain = options.get("chain") if isinstance(options.get("chain"), dict) else {}
+
+        def _get_opt(*keys: str):
+            for source in (options, oi_summary, chain):
+                for k in keys:
+                    val = source.get(k)
+                    if val is not None:
+                        return val
+            return None
+
         evidence: list[str] = []
         raw_score = 5.0
         data_points = 0
 
         # ─── 1. Put-Call Ratio ───────────────────────────────────────
-        pcr = options.get("pcr") or options.get("put_call_ratio")
+        pcr = _get_opt("pcr", "put_call_ratio")
         if pcr is not None:
             data_points += 1
             if pcr > 1.5:
@@ -68,7 +79,7 @@ class FnOEngine:
                 evidence.append(f"Very low PCR: {pcr:.2f} — excessive call buying, bearish signal")
 
         # ─── 2. Open Interest Trend ──────────────────────────────────
-        oi_change = options.get("oi_change_pct") or options.get("oi_change")
+        oi_change = _get_opt("oi_change_pct", "oi_change")
         if oi_change is not None:
             data_points += 1
             change_pct = snapshot.change_pct or 0.0
@@ -86,7 +97,11 @@ class FnOEngine:
                 evidence.append(f"Long unwinding: OI {oi_change:.1f}% with price down")
 
         # ─── 3. IV Percentile ────────────────────────────────────────
-        iv_pct = options.get("iv_percentile") or options.get("iv")
+        iv_pct = _get_opt("iv_percentile")
+        if iv_pct is None:
+            raw_iv = _get_opt("iv")
+            if raw_iv is not None:
+                iv_pct = raw_iv * 100.0 if 0.0 < raw_iv <= 2.0 else raw_iv
         if iv_pct is not None:
             data_points += 1
             if iv_pct < 20:
@@ -103,7 +118,7 @@ class FnOEngine:
                 evidence.append(f"Extreme IV: {iv_pct:.0f}% — high fear/uncertainty")
 
         # ─── 4. Max Pain Alignment ───────────────────────────────────
-        max_pain = options.get("max_pain")
+        max_pain = _get_opt("max_pain")
         price = snapshot.price
         if max_pain and price and max_pain > 0:
             data_points += 1
@@ -112,7 +127,7 @@ class FnOEngine:
                 raw_score += 1.0
                 evidence.append(f"Price near max pain ({max_pain:.0f}) — likely to stay pinned")
             elif deviation > 5:
-                raw_score += 0.5
+                raw_score -= 0.5
                 evidence.append(f"Price {deviation:.1f}% above max pain — may pull back toward {max_pain:.0f}")
             elif deviation < -5:
                 raw_score += 0.5

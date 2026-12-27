@@ -122,7 +122,7 @@ class FundamentalEngine:
 
         if roe is not None:
             data_points_available += 1
-            roe_pct = roe * 100 if roe < 1 else roe  # Handle both 0.15 and 15.0 formats
+            roe_pct = roe * 100 if abs(roe) < 1 else roe  # Handle both 0.15 and 15.0 formats
             if roe_pct > 25:
                 raw_score += 2.0
                 evidence.append(f"Excellent ROE: {roe_pct:.1f}% (sector median: {sector_roe_median:.0f}%)")
@@ -153,20 +153,22 @@ class FundamentalEngine:
         # ─── 3. Balance Sheet Health (0-2 pts) ───────────────────────
         if debt_eq is not None:
             data_points_available += 1
-            if debt_eq < 0.3:
+            # Normalize raw yfinance percentage (e.g. 45.0 -> 0.45x) if not already normalized
+            debt_eq_ratio = debt_eq / 100.0 if debt_eq > 10.0 else debt_eq
+            if debt_eq_ratio < 0.3:
                 raw_score += 2.0
-                evidence.append(f"Very low Debt/Equity: {debt_eq:.2f} — strong balance sheet")
-            elif debt_eq < 0.5:
+                evidence.append(f"Very low Debt/Equity: {debt_eq_ratio:.2f} — strong balance sheet")
+            elif debt_eq_ratio < 0.5:
                 raw_score += 1.5
-                evidence.append(f"Low Debt/Equity: {debt_eq:.2f} — healthy leverage")
-            elif debt_eq < 1.0:
+                evidence.append(f"Low Debt/Equity: {debt_eq_ratio:.2f} — healthy leverage")
+            elif debt_eq_ratio < 1.0:
                 raw_score += 1.0
-                evidence.append(f"Moderate Debt/Equity: {debt_eq:.2f}")
-            elif debt_eq < 2.0:
+                evidence.append(f"Moderate Debt/Equity: {debt_eq_ratio:.2f}")
+            elif debt_eq_ratio < 2.0:
                 raw_score += 0.5
-                evidence.append(f"Elevated Debt/Equity: {debt_eq:.2f} — monitor leverage")
+                evidence.append(f"Elevated Debt/Equity: {debt_eq_ratio:.2f} — monitor leverage")
             else:
-                evidence.append(f"High Debt/Equity: {debt_eq:.2f} — leverage risk")
+                evidence.append(f"High Debt/Equity: {debt_eq_ratio:.2f} — leverage risk")
         else:
             evidence.append("Debt/Equity data unavailable")
 
@@ -208,11 +210,10 @@ class FundamentalEngine:
                 raw_score += 0.25
                 evidence.append(f"Minimal dividend yield: {yield_pct:.2f}%")
         else:
-            # No dividend is fine for growth stocks
+            # No dividend is fine for growth stocks, but do not fabricate data availability
             evidence.append("No dividend data (growth stock or data unavailable)")
-            # Still count as available since absence is informative
-            data_points_available += 1
-            raw_score += 0.25
+            if data_points_available > 0:
+                raw_score += 0.25
 
         # ─── ROA bonus ───────────────────────────────────────────────
         if roa is not None:
@@ -227,8 +228,8 @@ class FundamentalEngine:
         # Determine data quality
         if data_points_available == 0:
             quality = DataQuality.UNAVAILABLE
-            final_score = 5.0  # Neutral baseline when no data
-            evidence = ["No fundamental data available — score set to neutral baseline"]
+            final_score = 0.0
+            evidence = ["No fundamental data available"]
         elif data_points_available < 3:
             quality = DataQuality.PARTIAL
         else:

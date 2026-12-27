@@ -7,6 +7,8 @@ import logging
 import time
 
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Health"])
@@ -46,14 +48,20 @@ async def readiness():
     checks = {}
     
     # Check database
+    session = None
     try:
         from database import SessionLocal
         session = SessionLocal()
-        session.execute("SELECT 1" if hasattr(session, 'execute') else None)
-        session.close()
+        session.execute(text("SELECT 1"))
         checks["database"] = True
     except Exception:
         checks["database"] = False
+    finally:
+        if session is not None:
+            try:
+                session.close()
+            except Exception:
+                pass
     
     # Check MongoDB
     try:
@@ -69,7 +77,10 @@ async def readiness():
         checks["mongodb"] = False
     
     all_ok = all(v is True or v == "not_configured" for v in checks.values())
-    return {
+    payload = {
         "status": "ready" if all_ok else "not_ready",
         "checks": checks,
     }
+    if not all_ok:
+        return JSONResponse(status_code=503, content=payload)
+    return payload

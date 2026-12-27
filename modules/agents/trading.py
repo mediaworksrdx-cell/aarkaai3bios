@@ -67,24 +67,23 @@ class TradingAgent(BaseAgent):
         if not is_timing_query:
             return None
 
-        exchange = "BSE" if "bse" in q_low else ("NYSE" if "nyse" in q_low else "NSE")
+        exchange = (
+            "BSE" if "bse" in q_low
+            else "NASDAQ" if "nasdaq" in q_low
+            else "NYSE" if "nyse" in q_low
+            else "NSE"
+        )
         info = market_datetime.market_session_info(exchange)
         open_status = market_datetime.is_market_open(exchange)
 
         lines = [
-            f"### {exchange} Trading Hours & Session Timings",
-            f"\nAll times are stated in exchange-local time (**{info['timezone']}**):\n",
-            f"- **Pre-Market Order Collection Session:** `{info['pre_market']} – {info.get('pre_open_order_end', '09:08')} IST`",
-            f"- **Pre-Market Order Matching & Buffer:** `{info.get('pre_open_order_end', '09:08')} – {info['market_open']} IST`",
-            f"- **Normal Equity Market Hours:** `{info['market_open']} – {info['market_close']} IST`",
-            f"- **Post-Market Closing Session:** `{info['market_close']} – {info['post_market']} IST`",
-            f"\n#### Current Exchange Status",
-            f"- **Current Time:** `{open_status['current_time']} ({open_status['timezone']})`",
-            f"- **Active Session:** `{open_status['session'].upper()}`",
-            f"- **Market Is Currently Open:** `{'YES' if open_status['is_open'] else 'NO'}`",
-            f"- **Next Trading Session Open:** `{open_status['next_open']}`",
-            "\n*Disclaimer: This is for educational/informational purposes only. Not SEBI-registered investment advice. Options and equities trading involves substantial risk of loss.*",
+            f"**{exchange} Hours ({info['timezone']})**: {info['market_open']}–{info['market_close']} "
+            f"(Pre-market: {info['pre_market']}–{info['market_open']}, Post-market: {info['market_close']}–{info['post_market']})",
         ]
+        if "error" not in open_status:
+            lines.append(
+                f"Status: {'OPEN' if open_status['is_open'] else 'CLOSED'} ({open_status['session']}) | Next open: {open_status['next_open']}"
+            )
         return "\n".join(lines)
 
     def invoke(

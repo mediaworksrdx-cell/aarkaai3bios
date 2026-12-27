@@ -22,6 +22,25 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val storeFilePath = (project.findProperty("RELEASE_STORE_FILE") as String?)
+                ?: System.getenv("AARKAAI_RELEASE_STORE_FILE")
+            if (!storeFilePath.isNullOrBlank()) {
+                storeFile = file(storeFilePath)
+            }
+            storePassword = (project.findProperty("RELEASE_STORE_PASSWORD") as String?)
+                ?: System.getenv("AARKAAI_RELEASE_STORE_PASSWORD")
+            keyAlias = (project.findProperty("RELEASE_KEY_ALIAS") as String?)
+                ?: System.getenv("AARKAAI_RELEASE_KEY_ALIAS")
+            keyPassword = (project.findProperty("RELEASE_KEY_PASSWORD") as String?)
+                ?: System.getenv("AARKAAI_RELEASE_KEY_PASSWORD")
+        }
+    }
+
+    val hasReleaseSigning = !((project.findProperty("RELEASE_STORE_PASSWORD") as String?)
+        ?: System.getenv("AARKAAI_RELEASE_STORE_PASSWORD")).isNullOrBlank()
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -29,7 +48,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            // Never sign release builds with the debug key; leave unsigned if release keystore is absent
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
         }
     }
     compileOptions {

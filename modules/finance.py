@@ -553,8 +553,8 @@ def _format_large_number(n: Optional[int], currency: str = "USD") -> str:
     if n is None:
         return "N/A"
     if currency == "INR":
-        if n >= 10_000_000_000_000:
-            return f"₹{n / 100_000_000_000:.2f} Lakh Cr"
+        if n >= 1_000_000_000_000:
+            return f"₹{n / 1_000_000_000_000:.2f} Lakh Cr"
         if n >= 10_000_000:
             return f"₹{n / 10_000_000:.2f} Cr"
         if n >= 100_000:
@@ -978,12 +978,13 @@ def is_stock_screener_query(query: str) -> bool:
         r"\b(best|top|good|recommend|find|show|give)\s+.*stocks?\b",
         r"\bstock\s*screener\b",
         r"\bshares?\s+in\s+(nse|bse|us|nyse|nasdaq)\b",
-        r"\bnifty\s*(smallcap|midcap|50|100|next\s*50|500)\b",
+        r"\bnifty\s*(smallcap|midcap|100|next\s*50|500)\b",
+        r"\bnifty\s*50\s*(stocks?|shares?|constituents?|gainers?|losers?|screener|companies)\b",
         r"\b(s&p|sp500|nasdaq\s*100|dow\s*jones)\s*stocks?\b",
         # Sector-specific stock queries
         r"\b(jewell?er[y]?|gems?|ornaments?|gold)\s*(?:and\s*jewell?er[y]?)?\s*stocks?\b",
         r"\b(textiles?|fabrics?|garments?|apparel)\s*stocks?\b",
-        r"\b(defence|defense|railway[s]?|renewable[s]?|solar|wind|infrastructure|infra|power|pharma|banking|bank|it|software|auto|automobile|chemical[s]?)\s*stocks?\b",
+        r"\b(defence|defense|railway[s]?|renewable[s]?(?:\s+energy)?|solar|wind|infrastructure|infra|power|pharma|banking|bank|it|software|auto|automobile|chemical[s]?)\s*stocks?\b",
         r"\b(stocks?|shares?)\s+(?:in|of|from|related\s+to|for)\s+(?:the\s+)?(jewell?er[y]?|gems?|textiles?|defence|defense|railway[s]?|solar|renewable|pharma|it|banking|auto|infra)\b",
         r"\b(asked\s+for|looking\s+for|show\s+me|find\s+me|suggest|give\s+me|list)\s+.*stocks?\b",
         r"\b.*jewell?er[y]?\s+stocks?\b",
@@ -1015,7 +1016,11 @@ def screen_stocks(query: str, top_k: int = 5) -> dict:
     # 1. Identify Target Market & Universe
     is_jewellery = any(w in q_low for w in ["jewel", "jewell", "gem", "gems", "ornament", "gold stock", "gold jewellery"])
     is_textile = any(w in q_low for w in ["textil", "fabric", "garment", "apparel", "cotton", "yarn"])
-    is_us = any(k in q_low for k in ["us", "usa", "america", "american", "nyse", "nasdaq", "sp500", "s&p", "wall street", "united states"])
+    is_us = bool(re.search(
+        r"\b(u\.s\.|usa|america|american|nyse|nasdaq|sp500|s&p|wall street|united states)\b"
+        r"|\bus\s+(?:stock|stocks|equit\w*|market|share|shares|tech|compan\w*)\b",
+        q_low,
+    ))
     is_low_eps = any(k in q_low for k in ["low eps", "negative eps", "low earnings per share", "declining eps", "lowest eps"])
     is_high_eps = any(k in q_low for k in ["high eps", "strong eps", "highest eps", "strong earnings"])
     is_low_pe = any(k in q_low for k in ["low pe", "low p/e", "cheap", "undervalued", "low valuation"])
@@ -1206,60 +1211,171 @@ def screen_stocks(query: str, top_k: int = 5) -> dict:
     if not selected:
         return {"category": target_category, "stocks": [], "summary": "No stocks matched screening criteria."}
 
-    # 3. Format Institutional Context
-    filter_label = "Lowest Earnings Per Share (Trailing EPS)" if is_low_eps else ("Highest EPS" if is_high_eps else "Market Capitalization & Technicals")
+    # 3. Format Concise Screener Output
     lines = [
-        f"[Verified Institutional Stock Screener Data - Live {('US' if is_us else 'NSE')} Market Context]",
-        f"Category: {category_label}",
-        f"Metric Filter: {filter_label}",
-        "Verified Live Screener Results:",
+        f"[Verified Institutional Stock Screener Data - {category_label}]",
+        "| Company | Ticker | Price | EPS | P/E | Market Cap | RSI |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for idx, s in enumerate(selected, 1):
+    for s in selected:
         price_str = f"{s['currency']}{s['price']:,.2f}"
         chg_sign = "+" if s["change_percent"] >= 0 else ""
-        chg_str = f"({chg_sign}{s['change_percent']}%)"
         eps_str = f"{s['currency']}{s['eps']:.2f}" if s["eps"] is not None else "N/A"
-        pe_str = f"{s['pe']:.1f}x" if s["pe"] is not None else "N/A (Negative or Unreported)"
-
+        pe_str = f"{s['pe']:.1f}x" if s["pe"] is not None else "N/A"
+        rsi_val = f"{s['rsi']:.1f}" if s.get("rsi") is not None else "N/A"
         lines.append(
-            f"{idx}. {s['name']} ({s['exchange']}: {s['clean_symbol']})\n"
-            f"   - Sector: {s['sector']}\n"
-            f"   - Current Price: {price_str} {chg_str}\n"
-            f"   - Trailing EPS: {eps_str}\n"
-            f"   - P/E Ratio: {pe_str}\n"
-            f"   - Market Capitalization: {s['mcap_str']}\n"
-            f"   - Primary Business & Financial Catalyst: {s['catalyst']}"
+            f"| {s['name']} | {s['clean_symbol']} | {price_str} ({chg_sign}{s['change_percent']}%) "
+            f"| {eps_str} | {pe_str} | {s['mcap_str']} | {rsi_val} |"
         )
-
-    from datetime import datetime, timezone
-    now_utc = datetime.now(timezone.utc)
-    ts_ist = datetime.fromtimestamp(now_utc.timestamp() + 19800, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S IST")
-
-    lines.append("\n### Field-Level Data Lineage & Provenance Audit Table")
-    lines.append("| Field Metric | Value | Source / Feed Identifier | Measurement Timestamp | Data Vintage / Filing Period | Value Type | Calculation / Extraction Methodology |")
-    lines.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
-    for s in selected:
-        p_val = f"{s['currency']}{s['price']:,.2f} ({('+' if s['change_percent'] >= 0 else '')}{s['change_percent']}%)"
-        e_val = f"{s['currency']}{s['eps']:.2f}" if s["eps"] is not None else "N/A (Pending Disclosure)"
-        pe_val = f"{s['pe']:.1f}x" if s["pe"] is not None else "N/A"
-        rsi_val = f"{s.get('rsi', 50.0):.1f}"
-        lines.append(f"| **{s['name']} (LTP)** | {p_val} | {s['exchange']} Live Feed via TwelveData / Yahoo Finance | `{ts_ist}` | Live Trading Session | **Reported** | Synchronous REST/WebSocket stream poll |")
-        lines.append(f"| **{s['name']} (EPS)** | {e_val} | Corporate Financial Filings (NSE/BSE) | `{ts_ist}` | Audited Trailing 12M (Q3 FY25) | **Reported** | Audited Net Profit After Tax ÷ Diluted Shares |")
-        lines.append(f"| **{s['name']} (P/E)** | {pe_val} | In-Memory Valuation Multiple | `{ts_ist}` | Q3 FY25 TTM + Live Price | **Calculated** | Formula: $\\text{{P/E}} = \\frac{{\\text{{LTP}}}}{{\\text{{TTM Diluted EPS}}}}$ |")
-        lines.append(f"| **{s['name']} (RSI 14)** | {rsi_val} | Aarka Technical Indicator Engine | `{ts_ist}` | 252-Day Daily OHLCV Series | **Calculated** | Standard Wilder 14-Period Smoothed Formula |")
-
-    lines.append(
-        "\nCRITICAL ENFORCEMENT RULES FOR THE MODEL:\n"
-        "- Format the final answer starting with a clean markdown table containing: | Company | Ticker | Sector | Current Price | Trailing EPS | P/E Ratio | Financial Catalyst |.\n"
-        "- MANDATORY FIELD-LEVEL PROVENANCE: Include the Field-Level Data Lineage & Provenance Audit Table showing exact source, timestamp, vintage, and whether reported or calculated for every metric.\n"
-        "- Base your response on the verified figures provided above. Do NOT fabricate numbers.\n"
-        "- Detail the specific corporate or macroeconomic catalyst behind each company's EPS figures.\n"
-        "- Do NOT output generic textbook advice. Present the actual screened data and analysis directly."
-    )
 
     return {
         "category": target_category,
         "stocks": selected,
         "summary": "\n".join(lines)
+    }
+
+
+# ─── Live Deterministic Currency Converter ───────────────────────────────────
+
+_CURRENCY_ALIASES: dict[str, str] = {
+    "usd": "USD", "us dollar": "USD", "us dollars": "USD", "dollar": "USD", "dollars": "USD", "$": "USD",
+    "inr": "INR", "rupee": "INR", "rupees": "INR", "rs": "INR", "rs.": "INR", "₹": "INR",
+    "eur": "EUR", "euro": "EUR", "euros": "EUR", "€": "EUR",
+    "gbp": "GBP", "pound": "GBP", "pounds": "GBP", "£": "GBP",
+    "jpy": "JPY", "yen": "JPY", "¥": "JPY",
+    "aud": "AUD", "cad": "CAD", "chf": "CHF", "sgd": "SGD", "aed": "AED", "cny": "CNY",
+}
+
+_CURRENCY_SYMBOLS: dict[str, str] = {
+    "USD": "$", "INR": "₹", "EUR": "€", "GBP": "£", "JPY": "¥",
+    "AUD": "A$", "CAD": "C$", "CHF": "CHF ", "SGD": "S$", "AED": "AED ", "CNY": "¥",
+}
+
+_MAGNITUDE_WORDS: dict[str, float] = {
+    "k": 1e3, "thousand": 1e3,
+    "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5,
+    "m": 1e6, "million": 1e6, "mn": 1e6,
+    "crore": 1e7, "crores": 1e7, "cr": 1e7,
+    "b": 1e9, "billion": 1e9, "bn": 1e9,
+}
+
+
+def _format_indian_number(n: float) -> str:
+    """Format a number in Indian numbering system (e.g. 9,29,30,000.00)."""
+    neg = n < 0
+    n = abs(n)
+    whole = int(round(n))
+    frac = round(n - int(n), 2)
+    s = str(int(n))
+    if len(s) > 3:
+        last3 = s[-3:]
+        rest = s[:-3]
+        groups = []
+        while len(rest) > 2:
+            groups.append(rest[-2:])
+            rest = rest[:-2]
+        if rest:
+            groups.append(rest)
+        formatted = ",".join(reversed(groups)) + "," + last3
+    else:
+        formatted = s
+    if abs(n - int(n)) >= 0.005:
+        formatted = f"{formatted}.{int(round(frac * 100)):02d}"
+    return f"-{formatted}" if neg else formatted
+
+
+def _fetch_live_fx_rate(src: str, dst: str) -> Optional[float]:
+    """Fetch live spot FX rate src -> dst via yfinance (with inverse fallback)."""
+    if src == dst:
+        return 1.0
+    if yf is None:
+        return None
+    for sym, invert in ((f"{src}{dst}=X", False), (f"{dst}{src}=X", True)):
+        try:
+            hist = yf.Ticker(sym).history(period="5d")
+            if not hist.empty:
+                hist = hist.dropna(subset=["Close"])
+                if not hist.empty:
+                    val = float(hist["Close"].iloc[-1])
+                    if val > 0:
+                        return (1.0 / val) if invert else val
+        except Exception as exc:
+            logger.debug("FX fetch failed for %s: %s", sym, exc)
+    return None
+
+
+def parse_and_convert_currency(query: str) -> Optional[dict]:
+    """
+    Detect and deterministically compute live FX currency conversion queries
+    (e.g. '$1,000,000 USD to INR', '1 million usd in inr', 'usd to inr').
+    Returns a dict with live rate and concise formatted answer, or None if not an FX conversion query.
+    """
+    if not query or len(query) > 240:
+        return None
+    q_clean = query.strip()
+    q_low = q_clean.lower()
+
+    # Pattern: optional amount + source currency + ("to" | "in" | "into" | "=") + target currency
+    curr_pat = r"(?:us\s+dollars?|dollars?|rupees?|euros?|pounds?|usd|inr|eur|gbp|jpy|aud|cad|chf|sgd|aed|cny|rs\.?)"
+    mag_pat = r"(?:thousand|million|billion|lakhs?|lacs?|crores?|mn|bn|cr|k|m|b)"
+    pattern = re.compile(
+        rf"(?:(?P<sym>[\$₹€£¥])\s*)?"
+        rf"(?:(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<mag>{mag_pat})?\s*)?"
+        rf"(?P<src>{curr_pat})?\s+"
+        rf"(?:to|in|into|=|equals?)\s+"
+        rf"(?P<dst>{curr_pat})\b",
+        re.IGNORECASE,
+    )
+    m = pattern.search(q_clean)
+    if not m:
+        return None
+
+    src_raw = (m.group("src") or m.group("sym") or "").strip().lower()
+    dst_raw = (m.group("dst") or "").strip().lower()
+    src = _CURRENCY_ALIASES.get(src_raw)
+    dst = _CURRENCY_ALIASES.get(dst_raw)
+    if not src or not dst or src == dst:
+        return None
+
+    num_str = m.group("num")
+    mag_str = (m.group("mag") or "").strip().lower()
+    amount = float(num_str.replace(",", "")) if num_str else 1.0
+    if mag_str:
+        amount *= _MAGNITUDE_WORDS.get(mag_str, 1.0)
+
+    rate = _fetch_live_fx_rate(src, dst)
+    if rate is None:
+        return None
+
+    converted = amount * rate
+    src_sym = _CURRENCY_SYMBOLS.get(src, f"{src} ")
+    dst_sym = _CURRENCY_SYMBOLS.get(dst, f"{dst} ")
+
+    amt_str = f"{amount:,.0f}" if amount == int(amount) else f"{amount:,.2f}"
+    if dst == "INR":
+        conv_str = f"{dst_sym}{_format_indian_number(converted)}"
+        extra = ""
+        if converted >= 1e7:
+            extra = f" ({dst_sym}{converted / 1e7:,.2f} Crore)"
+        elif converted >= 1e5:
+            extra = f" ({dst_sym}{converted / 1e5:,.2f} Lakh)"
+        answer = (
+            f"**{src_sym}{amt_str} {src} = {conv_str} {dst}**{extra}\n"
+            f"- Live Rate: `1 {src} = {dst_sym}{rate:,.4f} {dst}`"
+        )
+    else:
+        conv_str = f"{dst_sym}{converted:,.2f}"
+        answer = (
+            f"**{src_sym}{amt_str} {src} = {conv_str} {dst}**\n"
+            f"- Live Rate: `1 {src} = {dst_sym}{rate:,.4f} {dst}`"
+        )
+
+    return {
+        "amount": amount,
+        "from_currency": src,
+        "to_currency": dst,
+        "rate": round(rate, 6),
+        "converted": round(converted, 2),
+        "answer": answer,
     }
 

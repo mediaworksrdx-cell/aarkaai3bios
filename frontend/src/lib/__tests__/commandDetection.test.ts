@@ -132,15 +132,9 @@ describe('commandDetection Module', () => {
       expect(req?.dynamic_options?.[4]?.label).toBe('No (tell Aarka what to do instead)');
     });
 
-    it('Case 3: Quantitative Finance Strategy Selection (FinanceStrategy) -> NIFTY', () => {
+    it('Case 3: Finance strategy query passes directly to backend without fabricated client-side popup', () => {
       const req = detectSubmissionApproval('Screen top bullish options strategies for NIFTY', 'aarka-2.0');
-      expect(req).not.toBeNull();
-      expect(req?.tool_name).toBe('FinanceStrategyMasterSelection');
-      expect(req?.target_resource).toBe('NIFTY · BULLISH Options Strategy');
-      expect(req?.model_persona?.badge).toBe('Aarka Engine · Autonomous Execution');
-      expect(req?.arguments?.candidates).toHaveLength(2);
-      expect(req?.arguments?.candidates[0].strategy_name).toBe('Delta-Neutral Volatility Engine');
-      expect(req?.dynamic_options?.[0]?.label).toContain('Execute Strategy (Delta-Neutral Volatility Engine)');
+      expect(req).toBeNull();
     });
 
     it('Case 4: Claude Engine Persona Test -> db_backup.py with Claude', () => {
@@ -157,28 +151,19 @@ describe('commandDetection Module', () => {
       expect(req?.dynamic_options?.[4]?.label).toBe('No (tell Claude what to do instead)');
     });
 
-    it('Case 5: Multi-Asset Commodity Interception -> Gold Reversal', () => {
+    it('Case 5: Commodity strategy query passes directly to backend (no stale client-side popup)', () => {
       const req = detectSubmissionApproval('Suggest a reversal trading strategy for Gold', 'aarka-2.0');
-      expect(req).not.toBeNull();
-      expect(req?.tool_name).toBe('FinanceStrategyMasterSelection');
-      expect(req?.target_resource).toBe('GOLD (Commodity) · REVERSAL Strategy');
-      expect(req?.human_summary).toBe('Select REVERSAL Strategy for Gold (Commodity)');
-      expect(req?.arguments?.candidates?.length).toBeGreaterThanOrEqual(2);
+      expect(req).toBeNull();
     });
 
-    it('Case 6: Multi-Asset Crypto Interception -> Bitcoin Neutral', () => {
+    it('Case 6: Crypto strategy query passes directly to backend (no stale client-side popup)', () => {
       const req = detectSubmissionApproval('What neutral strategy should I use for Bitcoin?', 'aarka-2.0');
-      expect(req).not.toBeNull();
-      expect(req?.tool_name).toBe('FinanceStrategyMasterSelection');
-      expect(req?.target_resource).toBe('BTC (Crypto) · NEUTRAL Strategy');
-      expect(req?.arguments?.candidates?.[0].strategy_name).toBe('BTC Range-Bound Channel Oscillation');
+      expect(req).toBeNull();
     });
 
-    it('Case 7: Multi-Asset Forex Interception -> EUR/USD Bearish', () => {
+    it('Case 7: Forex strategy query passes directly to backend (no stale client-side popup)', () => {
       const req = detectSubmissionApproval('Give me a bearish strategy for EUR/USD', 'aarka-2.0');
-      expect(req).not.toBeNull();
-      expect(req?.tool_name).toBe('FinanceStrategyMasterSelection');
-      expect(req?.target_resource).toBe('EUR/USD (Forex) · BEARISH Strategy');
+      expect(req).toBeNull();
     });
   });
 });

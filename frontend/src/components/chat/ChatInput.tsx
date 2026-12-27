@@ -257,7 +257,7 @@ export function ChatInput({
         if (candidates && candidates.length > 0) {
           const chosen = (selectedMasterStrategy && candidates.find((c) => c.candidate_id === selectedMasterStrategy)) || candidates[0];
           if (chosen) {
-            cmdToExecute = `Execute ${chosen.strategy_name} for ${symbol || 'asset'}${category ? ` (${category})` : ''}: ${chosen.rationale || `Follow disciplined risk parameters with ${chosen.win_rate_est || 'high'} win rate and ${chosen.risk_reward_actual || '1:2+'} R:R`}`;
+            cmdToExecute = `Execute ${chosen.strategy_name} for ${symbol || 'asset'}${category ? ` (${category})` : ''}`;
           }
         }
       }
@@ -403,6 +403,7 @@ export function ChatInput({
         {/* Input-Anchored Approval Drawer (emerges above input, Claude/Gamma style) */}
         {effectiveApproval && (
           <FloatingApprovalDrawer
+            key={effectiveApproval.approval_id}
             request={effectiveApproval}
             onResolve={pendingApproval ? handleResolveCommandApproval : undefined}
             onDismiss={pendingApproval ? handleCancelApproval : undefined}

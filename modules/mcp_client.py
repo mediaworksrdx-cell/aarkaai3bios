@@ -128,23 +128,27 @@ def validate_mcp_command_and_argv(parts: List[str], server_name: str, admin_allo
     if not os.path.exists(real_exe):
         raise MCPTrustError(f"Resolved executable '{real_exe}' does not exist.")
 
-    # Allowlist check (if allowlist configured)
-    if admin_allowlist:
-        server_entry = admin_allowlist.get(server_name)
-        if not server_entry:
-            raise MCPTrustError(f"Server '{server_name}' not found in administrator allowlist.")
+    # Allowlist check — FAIL CLOSED if administrator allowlist is empty
+    if not admin_allowlist:
+        raise MCPTrustError(
+            f"Server '{server_name}' rejected: MCP_ADMIN_ALLOWED_BINARIES allowlist is empty (fail-closed policy)."
+        )
 
-        expected_path = server_entry.get("path")
-        if expected_path and os.path.realpath(expected_path) != real_exe:
-            raise MCPTrustError(f"Executable '{real_exe}' does not match expected allowlisted path '{expected_path}'.")
+    server_entry = admin_allowlist.get(server_name)
+    if not server_entry:
+        raise MCPTrustError(f"Server '{server_name}' not found in administrator allowlist.")
 
-        # SHA-256 hash check
-        expected_hash = server_entry.get("sha256")
-        if expected_hash:
-            with open(real_exe, "rb") as f:
-                computed_hash = hashlib.sha256(f.read()).hexdigest()
-            if computed_hash.lower() != expected_hash.lower():
-                raise MCPTrustError(f"SHA-256 hash mismatch for '{real_exe}'. Binary may have been altered.")
+    expected_path = server_entry.get("path")
+    if expected_path and os.path.realpath(expected_path) != real_exe:
+        raise MCPTrustError(f"Executable '{real_exe}' does not match expected allowlisted path '{expected_path}'.")
+
+    # SHA-256 hash check
+    expected_hash = server_entry.get("sha256")
+    if expected_hash:
+        with open(real_exe, "rb") as f:
+            computed_hash = hashlib.sha256(f.read()).hexdigest()
+        if computed_hash.lower() != expected_hash.lower():
+            raise MCPTrustError(f"SHA-256 hash mismatch for '{real_exe}'. Binary may have been altered.")
 
     # File permission mode check (POSIX mode bits)
     if os.name != "nt":
@@ -177,6 +181,8 @@ class MCPServerConnection:
         self.process: Optional[asyncio.subprocess.Process] = None
         self._request_id = 0
         self.last_latency_ms: Optional[float] = None
+        self._io_lock: Optional[asyncio.Lock] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     async def connect(self):
         transport = self.config.get('transport', 'stdio')
@@ -214,13 +220,15 @@ class MCPServerConnection:
                 arg_count=len(parts) - 1
             )
 
+            self._loop = asyncio.get_running_loop()
+            self._io_lock = asyncio.Lock()
             self.process = await asyncio.create_subprocess_exec(
                 *parts,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=sanitized_env,
-                close_fds=True
+                close_fds=(os.name != "nt"),
             )
         else:
             raise NotImplementedError(f"Transport '{transport}' is deferred or not supported in Stage 1.")
@@ -229,32 +237,36 @@ class MCPServerConnection:
         if not self.process or not self.process.stdin or not self.process.stdout:
             raise RuntimeError("Process not running")
 
-        self._request_id += 1
-        req = {
-            "jsonrpc": "2.0",
-            "id": self._request_id,
-            "method": method,
-            "params": params or {}
-        }
-        req_str = json.dumps(req) + "\n"
-        t0 = time.perf_counter()
-        self.process.stdin.write(req_str.encode('utf-8'))
-        await self.process.stdin.drain()
+        if self._io_lock is None:
+            self._io_lock = asyncio.Lock()
 
-        line = await self.process.stdout.readline()
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        self.last_latency_ms = elapsed_ms
-        if not line:
-            raise ConnectionError("Connection closed by server")
+        async with self._io_lock:
+            self._request_id += 1
+            req = {
+                "jsonrpc": "2.0",
+                "id": self._request_id,
+                "method": method,
+                "params": params or {}
+            }
+            req_str = json.dumps(req) + "\n"
+            t0 = time.perf_counter()
+            self.process.stdin.write(req_str.encode('utf-8'))
+            await self.process.stdin.drain()
 
-        try:
-            response = json.loads(line.decode('utf-8'))
-        except json.JSONDecodeError as e:
-            raise RuntimeError(f"Malformed JSON-RPC response from server: {e}")
+            line = await self.process.stdout.readline()
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            self.last_latency_ms = elapsed_ms
+            if not line:
+                raise ConnectionError("Connection closed by server")
 
-        if 'error' in response:
-            raise RuntimeError(f"JSON-RPC Error: {response['error']}")
-        return response
+            try:
+                response = json.loads(line.decode('utf-8'))
+            except json.JSONDecodeError as e:
+                raise RuntimeError(f"Malformed JSON-RPC response from server: {e}")
+
+            if 'error' in response:
+                raise RuntimeError(f"JSON-RPC Error: {response['error']}")
+            return response
 
     async def close(self):
         if self.process:
@@ -345,6 +357,21 @@ class MCPToolProxy(Tool):
         return json.dumps(typed_payload)
 
     def execute(self, **kwargs) -> str:
+        server_conn = self.client._servers.get(self.schema.server_name)
+        conn_loop = getattr(server_conn, "_loop", None) if server_conn is not None else None
+
+        # If the server subprocess is bound to a running event loop on another thread,
+        # schedule directly onto that owning loop to prevent cross-loop RuntimeError.
+        if conn_loop is not None and conn_loop.is_running():
+            try:
+                running_here = asyncio.get_running_loop()
+            except RuntimeError:
+                running_here = None
+            if running_here is not conn_loop:
+                return asyncio.run_coroutine_threadsafe(
+                    self._execute_async(**kwargs), conn_loop
+                ).result(timeout=self.permissions.timeout_seconds + 5.0)
+
         try:
             loop = asyncio.get_event_loop()
         except RuntimeError:
