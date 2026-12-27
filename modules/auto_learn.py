@@ -77,11 +77,14 @@ def check_and_learn(user_id: str) -> bool:
         except Exception as exc:
             logger.error("Auto-learn SQLite feedback path failed: %s", exc)
 
-    # Path 2: Implicit interval-based learning (independent of RLHF)
-    try:
-        learned = _learn_implicit(user_id) or learned
-    except Exception as exc:
-        logger.error("Implicit auto-learn path failed: %s", exc)
+    # Path 2: Implicit interval-based learning is disabled by default so unchecked
+    # answers cannot pollute the knowledge base. Enable explicitly via env var only.
+    import os
+    if os.getenv("AARKAAI_IMPLICIT_LEARN_ENABLED", "false").lower() == "true":
+        try:
+            learned = _learn_implicit(user_id) or learned
+        except Exception as exc:
+            logger.error("Implicit auto-learn path failed: %s", exc)
 
     return learned
 

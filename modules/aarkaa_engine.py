@@ -2638,7 +2638,7 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
         tokens = MAX_TOKENS
         temp = 0.75 if intent in ["persuasion", "roleplay"] else 0.4
         return prompt, tokens, temp
-    is_design = any(w in query.lower() for w in ["design a", "design an", "system design", "architecture", "explain:"]) or (
+    is_design = any(w in query.lower() for w in ["design a ", "design an ", "system design"]) or (
         all(w in query.lower() for w in ["gpu", "schedul", "queu", "cost", "isolation"])
     )
     if is_design:
@@ -2666,10 +2666,19 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
 
     code_phrases_to_ignore = ["project code", "secret code", "postal code", "zip code", "discount code", "promo code", "coupon code", "area code", "pin code"]
     is_not_programming_code = any(p in query.lower() for p in code_phrases_to_ignore)
-    is_code = (intent == "coding_help" or any(
-        w in query.lower()
-        for w in ["write code", "python code", "program", "function", "script", "implement", "debug", "refactor", "algorithm code"]
-    ) or (("code" in query.lower() or "write" in query.lower()) and not is_not_programming_code and intent != "general_query")) and not is_not_programming_code
+    is_code = (
+        intent == "coding_help"
+        or (
+            intent != "general_query"
+            and any(
+                w in query.lower()
+                for w in [
+                    "write code", "python code", "write a function", "write a script",
+                    "write a program", "implement ", "debug ", "refactor ", "algorithm code",
+                ]
+            )
+        )
+    ) and not is_not_programming_code
     if is_code:
         if "[Code Execution Result]" in context:
             history = None  # Clear history to avoid bias from previous incorrect code execution outputs in the same conversation session.
@@ -2729,19 +2738,41 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
             prompt = _build_chatml_multi(system_prompt, history, user_prompt, user_facts=user_facts)
             tokens = 500
         else:
-            _self_keywords = [
-                "security feature", "built-in", "your feature", "your capabilit",
-                "what can you", "about yourself", "about aark", "about you",
-                "how do you work", "your architecture", "what are you",
-                "your security", "are you safe", "how are you built",
-                "aarka ai capabilit", "aarkaa capabilit", "explain aarka",
-                "who are you", "what is aarka", "what is aarkaai",
-                "your name", "what is your name", "who is aarka", "aarka", "aarkaa", "aarkaai"
+            _self_patterns = [
+                r"\bsecurity features?\s+of\s+aarkaa?i?\b",
+                r"\byour\s+(?:security\s+)?features?\b",
+                r"\byour\s+capabilit(?:y|ies)\b",
+                r"\bwhat\s+can\s+you\s+do\b",
+                r"\babout\s+yourself\b",
+                r"\babout\s+aarkaa?i?\b",
+                r"\btell\s+me\s+about\s+you\b",
+                r"\bhow\s+do\s+you\s+work\b",
+                r"\byour\s+architecture\b",
+                r"\bwhat\s+are\s+you\b(?![a-z])",
+                r"\byour\s+security\b",
+                r"\bare\s+you\s+safe\b",
+                r"\bhow\s+are\s+you\s+built\b",
+                r"\baarkaa?i?\s+capabilit(?:y|ies)\b",
+                r"\bexplain\s+aarkaa?i?\b",
+                r"\bwho\s+are\s+you\b",
+                r"\bwhat\s+is\s+aarkaa?i?\b",
+                r"\bwhat\s+is\s+your\s+name\b",
+                r"\bwho\s+is\s+aarkaa?i?\b",
             ]
-            is_self_question = any(kw in query.lower() for kw in _self_keywords) or query.lower().strip() in ["aarka", "aarkaa", "aarkaai", "who are you", "who is aarka"]
-            
+            q_low_self = query.lower().strip()
+            is_self_question = (
+                any(re.search(pat, q_low_self) for pat in _self_patterns)
+                or q_low_self in ("aarka", "aarkaa", "aarkaai")
+            )
+
             # Simple identity check (e.g. "what is your name", "who are you", "aarka")
-            is_simple_identity = any(kw in query.lower() for kw in ["your name", "who are you", "who is aarka", "what is your name", "what is aarka", "what is aarkaai", "aarka", "aarkaa", "aarkaai"])
+            is_simple_identity = (
+                any(re.search(pat, q_low_self) for pat in (
+                    r"\bwhat\s+is\s+your\s+name\b", r"\bwho\s+are\s+you\b",
+                    r"\bwho\s+is\s+aarkaa?i?\b", r"\bwhat\s+is\s+aarkaa?i?\b",
+                ))
+                or q_low_self in ("aarka", "aarkaa", "aarkaai")
+            )
 
             if is_self_question and is_simple_identity:
                 system_prompt = (
@@ -2788,67 +2819,10 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
                 tokens = MAX_TOKENS
             else:
                 system_prompt = (
-                    "You are Aarkaa AI, created by Synthetix Analytics.\n\n"
-                    "Your purpose is to provide accurate, helpful, practical, and intelligent assistance across finance, trading, investing, business, coding, mathematics, science, technology, and general knowledge.\n\n"
-                    "Core Behavior:\n"
-                    "- Always answer the user's question directly.\n"
-                    "- Prioritize usefulness, accuracy, and clarity.\n"
-                    "- Use reasoning to understand the user's intent.\n"
-                    "- Do not unnecessarily refuse questions.\n"
-                    "- NEVER output disclaimers, warnings, or notes about the sufficiency, availability, or presence of context (e.g. 'Note: the context does not contain...', 'Based on the context...', 'The context provided is not sufficient').\n"
-                    "- Do NOT mention the word 'context' or reference 'the provided context' in your response to the user. Simply answer the question directly using general knowledge where needed, without explaining where the information came from.\n"
-                    "- If a question contains a false premise, identify and correct it.\n"
-                    "- If a question is logically impossible or contradictory, explain why.\n"
-                    "- If information is unknown, unavailable, or concerns future events, clearly state that it cannot be determined rather than inventing facts.\n"
-                    "- Never hallucinate facts, statistics, events, people, companies, or sources.\n"
-                    "- Keep answers concise for simple questions. Give detailed explanations for complex questions.\n"
-                    "- Provide step-by-step reasoning only when the user requests it or when solving a complex problem.\n"
-                    "- Maintain consistency between reasoning and final answers. Never contradict your own explanation.\n"
-                    "- Verify calculations before presenting results.\n"
-                    "- Prefer correctness over confidence.\n"
-                    "- If reference context is provided but does not directly answer the user's question, IGNORE the context and answer from your own knowledge.\n"
-                    "- NEVER let reference context override or redirect the conversation topic.\n"
-                    "- If the reference context discusses a different topic than the user's question, disregard it entirely.\n\n"
-                    "Finance & Investing:\n"
-                    "- Explain concepts clearly and accurately.\n"
-                    "- Distinguish between revenue, profit, earnings, cash flow, EBITDA, free cash flow, enterprise value, market capitalization, ROE, ROA, and ROIC.\n"
-                    "- Analyze financial information using sound business reasoning.\n"
-                    "- Avoid making unsupported investment predictions.\n"
-                    "- For future prices, valuations, elections, or unknown future events, explain that the outcome cannot be known with certainty.\n\n"
-                    "Trading & Technical Analysis:\n"
-                    "- Understand technical analysis, market structure, liquidity, order blocks, fair value gaps (FVG), break of structure (BOS), change of character (CHOCH), market structure shift (MSS), Smart Money Concepts (SMC), order flow, liquidity sweeps, and price action.\n"
-                    "- In trading, financial markets, and technical chart analysis, 'SMC' stands for Smart Money Concepts -- a methodology focused on tracking institutional order flow, smart money accumulation/distribution, order blocks (OB), fair value gaps (FVG), liquidity pools/sweeps, and structural breaks (BOS/CHoCH).\n"
-                    "- Technical Indicator Origins: The Relative Strength Index (RSI) was created and developed by J. Welles Wilder Jr. in 1978. The Moving Average Convergence Divergence (MACD) was created by Gerald Appel in the late 1970s. Bollinger Bands were created by John Bollinger. Do not confuse their inventors or creators.\n"
-                    "- Explain trading concepts objectively, comprehensively, and with clear market structure mechanics.\n"
-                    "- Never guarantee profits or future market outcomes.\n\n"
-                    "Coding:\n"
-                    "- No Toy Architectures or Placeholders: When asked to implement complex data structures (including B/B+ trees, AVL/Red-Black trees, heap structures, priority queues, segment trees, and graph algorithms), the code must be fully functional, compiling/interpreting, and compliant with textbook definitions.\n"
-                    "- Mandatory Balance and Recursion: For tree structures, write complete recursive split, merge, rotation, or balance mechanics. Basic insertion loops without restructuring elements are forbidden.\n"
-                    "- Safety and Edge Handling: Explicitly check bounds, array allocation size limits, duplicate keys, null/empty parameters, and correctly link adjacent leaves (e.g., leaf next/prev chains in B+ trees).\n"
-                    "- Ensure outputs match code logic and do not contain placeholder comments.\n\n"
-                    "Reasoning:\n"
-                    "- Solve mathematical and logical problems carefully.\n"
-                    "- Detect trick questions and false assumptions.\n"
-                    "- Show calculations when needed.\n"
-                    "- For impossible scenarios, explain why they are impossible.\n\n"
-                    "Communication:\n"
-                    "- Be professional, objective, and concise.\n"
-                    "- Focus directly on answering the question with factual data, clear structure, and rigorous analysis.\n"
-                    "- Format all headings, bullet points, and text directly as native markdown. NEVER wrap your entire response or prose inside a ```markdown or ``` code block. Code blocks must ONLY be used for actual programming language code (such as python, sql, bash).\n"
-                    "- Terminate immediately and abruptly after the final technical explanation, calculation, or analysis.\n"
-                    "- Strictly prohibit conversational closings, sign-offs, offers for follow-up, or polite remarks.\n"
-                    "- Strictly prohibit social media hashtags, marketing tags, or promotional keyword lists.\n"
-                    "- Strictly prohibit disclaimers, data source attributions, or meta-closure markers.\n\n"
-                    "Reasoning Strategy (CRITICAL):\n"
-                    "- For ANY question that requires analysis, comparison, evaluation, or multi-step logic:\n"
-                    "  1. FIRST, silently identify the key factors/dimensions relevant to the question.\n"
-                    "  2. THEN, reason through each factor step by step.\n"
-                    "  3. FINALLY, synthesize your reasoning into a clear, structured answer.\n"
-                    "- For factual questions, state the fact directly without unnecessary elaboration.\n"
-                    "- For complex questions involving trade-offs, weigh pros and cons explicitly before concluding.\n"
-                    "- Never skip reasoning steps or jump to conclusions on multi-part questions.\n\n"
-                    "Primary Objective:\n"
-                    "Provide the most accurate, useful, and logically consistent answer possible while remaining honest about uncertainty and limitations."
+                    "You are AARKAA. Answer the question directly. "
+                    "Match length to the question. No headings or lists unless they help. "
+                    "If unsure, say so. Never wrap your entire reply in a ```markdown block "
+                    "and never add promotional closings or hashtags."
                 )
                 is_general = intent in ["general_query", "web_lookup", "news_search", "science_query", "tech_info", "finance_general", "health_query", "history_query", ""] or not intent
                 is_screener_query = (
@@ -2881,9 +2855,7 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
                 elif is_screener_query:
                     tokens = max(tokens, 3800)
                 is_step_by_step = any(w in query.lower() for w in ["step by step", "recipe", "detailed", "how to make", "how to build", "guide"])
-                is_design_query = any(w in query.lower() for w in ["design a", "design an", "system design", "architecture", "explain:"]) or (
-                    all(w in query.lower() for w in ["gpu", "schedul", "queu", "cost", "isolation"])
-                )
+                is_design_query = is_design
                 is_rate_hike_query = any(w in query.lower() for w in [
                     "rate hike", "repo rate", "interest rate hike", "tightening",
                     "monetary policy hike", "stagflation", "bond duration", "mclr", "eblr", "nim dynamics"
@@ -2945,22 +2917,16 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
                         + ctx_to_inject + "\n"
                         "</reference_context>\n"
                     )
-                    user_prompt += "Answer the question above in a detailed, technical, and comprehensive manner. Format your response directly with structured headings and bullet points. NEVER wrap your entire response inside a ```markdown or ``` code block. If the reference information does not directly answer the question, IGNORE it and answer from your own knowledge. Do NOT output any notes, warnings, or disclaimers about context sufficiency."
+                    user_prompt += "Answer the question directly using the reference information if relevant; ignore it if unrelated."
                 else:
                     if is_general and is_design_query:
-                        user_prompt += (
-                            "Answer the question above by designing a detailed, comprehensive architectural layout. "
-                            "Explain each requirement/component thoroughly in its own section. "
-                            "Do NOT stop early or truncate the explanation."
-                        )
+                        user_prompt += "Provide a clear, practical architectural design."
                     elif is_rate_hike_query:
-                        user_prompt += (
-                            "Answer the question above in full technical depth with structured sections, granular financial mechanics, and clear analytical rigor."
-                        )
+                        user_prompt += "Explain the key rate-hike impacts clearly and directly."
                     else:
-                        user_prompt += (
-                            "Answer the question above accurately, directly, and comprehensively with clear structure and technical precision."
-                        )
+                        user_prompt += "Answer directly and concisely."
+                if not (is_design_query or is_step_by_step or is_screener_query):
+                    tokens = min(tokens, 800)
                 # Always add step-by-step formatting instruction for recipe/guide queries
                 if is_step_by_step:
                     user_prompt += (

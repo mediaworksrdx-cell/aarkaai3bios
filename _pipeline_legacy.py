@@ -767,77 +767,9 @@ def _extract_python_code(query: str) -> str:
 
 
 def _execute_python_code(code: str) -> str:
-    import subprocess
-    import sys
-    import uuid
-    from pathlib import Path
-    from config import SAFE_WORK_DIR
-    
-    work_dir = SAFE_WORK_DIR
-    work_dir.mkdir(parents=True, exist_ok=True)
-    
-    filename = f"temp_eval_{uuid.uuid4().hex}.py"
-    temp_file = work_dir / filename
-    
-    # ── Security: Block dangerous operations in generated code ──
-    _BLOCKED_PATTERNS = [
-        "os.environ", "os.getenv", "subprocess", "__import__",
-        "eval(", "exec(", "compile(", "open(", "os.system",
-        "shutil.rmtree", "pathlib.Path", "os.remove", "os.unlink",
-        "os.rmdir", "importlib", "ctypes", "socket.",
-        ".env", "SECRET_KEY", "API_KEY", "MONGODB_URI",
-        "requests.post", "httpx.post", "urllib.request",
-    ]
-    code_lower = code.lower()
-    for pattern in _BLOCKED_PATTERNS:
-        if pattern.lower() in code_lower:
-            return f"Error: Code blocked for security — disallowed pattern: '{pattern}'"
-    
-    try:
-        temp_file.write_text(code, encoding="utf-8")
-        
-        # ── Security: Execute with sanitized, minimal environment ──
-        safe_env = {
-            "PATH": "/usr/bin:/usr/local/bin",
-            "PYTHONPATH": "",
-            "HOME": str(work_dir),
-            "LANG": "en_US.UTF-8",
-        }
-        
-        cmd = [sys.executable, "-I", filename]  # -I = isolated mode (no user site, no PYTHON* env vars)
-        
-        result = subprocess.run(
-            cmd,
-            cwd=str(work_dir),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=5.0,
-            env=safe_env,
-        )
-        
-        output = ""
-        if result.stdout:
-            stdout_text = result.stdout[:3000] + ("\n... [stdout truncated]" if len(result.stdout) > 3000 else "")
-            output += f"[stdout]\n{stdout_text}\n"
-        if result.stderr:
-            # Filter out sensitive paths from error output
-            stderr_clean = result.stderr.replace(str(Path.home()), "~")
-            stderr_text = stderr_clean[:1000] + ("\n... [stderr truncated]" if len(stderr_clean) > 1000 else "")
-            output += f"[stderr]\n{stderr_text}\n"
-        if not output:
-            output = "Code executed successfully with no output."
-        return output.strip()
-    except subprocess.TimeoutExpired:
-        return "Error: Code execution timed out after 5.0 seconds."
-    except Exception as exc:
-        return f"Error executing code: {exc}"
-    finally:
-        try:
-            if temp_file.exists():
-                temp_file.unlink()
-        except Exception:
-            pass
+    """Delegate to fail-closed containerized _execute_python_code in pipeline.helpers."""
+    from pipeline.helpers import _execute_python_code as _safe_exec_py
+    return _safe_exec_py(code)
 
 
 def _fuse_context_budget(context_parts: list[str], max_budget: int = 8000) -> str:

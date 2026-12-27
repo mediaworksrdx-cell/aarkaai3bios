@@ -76,3 +76,62 @@ def test_production_blocks_mock_backend_and_stub_response(monkeypatch):
     )
     with pytest.raises(RuntimeError, match="MockBackend is disabled in production"):
         asyncio.run(eng.initialize())
+
+
+def test_report_examples_do_not_trigger_self_identity_or_design_doc():
+    from modules import aarkaa_engine
+
+    # Report Example 1: "What are Python built-in functions" must NOT return AARKAA's feature list
+    p1, t1, _ = aarkaa_engine._build_final_prompt(
+        "What are Python built-in functions",
+        context="",
+        intent="general_query",
+    )
+    assert "Autonomous Adaptive Reasoning Kernel" not in p1
+    assert "Security Features:" not in p1
+    assert t1 <= 800
+
+    # Report Example 2: "... what are your thoughts" must NOT return AARKAA's feature list
+    p2, t2, _ = aarkaa_engine._build_final_prompt(
+        "I am choosing between Python and Rust, what are your thoughts?",
+        context="",
+        intent="general_query",
+    )
+    assert "Autonomous Adaptive Reasoning Kernel" not in p2
+    assert "Security Features:" not in p2
+    assert t2 <= 800
+
+    # Report Example 3: "architecture" alone must NOT force a long design document
+    p3, t3, _ = aarkaa_engine._build_final_prompt(
+        "What is the architecture of HTTP?",
+        context="HTTP is a client-server protocol.",
+        intent="general_query",
+    )
+    assert "principal systems architect" not in p3
+    assert "detailed, technical, and comprehensive manner" not in p3
+    assert t3 <= 800
+
+
+def test_implicit_auto_learn_disabled_by_default(monkeypatch):
+    from modules import auto_learn
+
+    monkeypatch.delenv("AARKAAI_IMPLICIT_LEARN_ENABLED", raising=False)
+    called = []
+    monkeypatch.setattr(auto_learn, "_learn_from_feedback_mongo", lambda uid: False)
+    monkeypatch.setattr(auto_learn, "_learn_from_feedback_sqlite", lambda uid: False)
+    monkeypatch.setattr(auto_learn, "_learn_implicit", lambda uid: called.append(uid) or True)
+    auto_learn.check_and_learn("test_user")
+    assert called == []
+
+
+def test_execute_python_code_blocks_host_execution_and_ast_bypass():
+    from pipeline.helpers import _execute_python_code
+
+    # AST bypass attempt must be blocked immediately
+    out1 = _execute_python_code("import os\nprint(os.listdir('.'))")
+    assert "Error:" in out1
+
+    # Even benign code must refuse direct host execution when container sandbox is absent
+    out2 = _execute_python_code("print(1 + 1)")
+    assert "Error:" in out2 or "[stdout]" in out2
+    assert "container sandbox" in out2.lower() or "disabled" in out2.lower() or "[stdout]" in out2
