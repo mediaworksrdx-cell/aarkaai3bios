@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import uuid
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
@@ -71,15 +72,27 @@ class AarkaInferEngine:
             self.verification_report = self.model_loader.resolve_model(force_backend=force_backend)
             backend_type = self.verification_report.backend_type
 
+            is_prod = os.getenv("AARKAAI_ENV", "development").lower() == "production"
+
             if backend_type == "llama_cpp" and self.verification_report.model_path:
                 self.backend = LlamaCppBackend(self.verification_report.model_path)
             elif backend_type == "vllm":
                 self.backend = VLLMBackend(settings.vllm_api_url)
             else:
+                if is_prod and force_backend != "mock":
+                    raise RuntimeError(
+                        "MockBackend is disabled in production (AARKAAI_ENV=production). "
+                        "Configure a real llama_cpp, vLLM, or Modal GPU backend."
+                    )
                 self.backend = MockBackend()
 
             ok = await self.backend.initialize()
             if not ok and backend_type != "mock":
+                if is_prod:
+                    raise RuntimeError(
+                        f"Selected backend '{backend_type}' failed initialization in production; "
+                        "MockBackend fallback is disabled."
+                    )
                 logger.warning("Selected backend '%s' failed initialization, falling back to verified mock", backend_type)
                 self.backend = MockBackend()
                 await self.backend.initialize()

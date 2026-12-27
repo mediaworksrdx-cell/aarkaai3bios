@@ -1528,6 +1528,9 @@ def generate_raw(prompt, max_new_tokens=300, stop=None):
                 except Exception as infer_err:
                     logger.warning("generate_raw AARKA Infer fallback failed: %s", infer_err)
         if _is_stub or model_instance is None:
+            from config import IS_PRODUCTION
+            if IS_PRODUCTION:
+                raise RuntimeError("Stub mode is disabled in production: no inference backend is available.")
             return 'Final Answer: I am running in stub mode.'
         
         if stop is None:
@@ -1864,6 +1867,12 @@ clean_response = _clean_response
 
 def _stub_response(query, context=""):
     """High-quality conversational and contextual response when local GGUF weights are in standby."""
+    from config import IS_PRODUCTION
+    if IS_PRODUCTION:
+        raise RuntimeError(
+            "Stub responses are disabled in production (AARKAAI_ENV=production): "
+            "all inference backends are currently unavailable."
+        )
     q_clean = query.strip()
     q_low = q_clean.lower()
     
@@ -2689,30 +2698,16 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
                 user_prompt += f" You MUST write your response ONLY in the following language: {lang_name}."
         else:
             system_prompt = (
-                "You are Aarkaa AI, a Principal Software Engineer and Quantitative Systems Architect built by Synthetix Analytics.\n"
-                "Your objective is to provide production-grade, mathematically exact, and fully implemented software solutions.\n\n"
-                "STRICT CODING & ACCOUNTING STANDARDS:\n"
-                "1. ZERO REACT / SCAFFOLDING LEAKS: Format directly using clean headings and python code blocks for code only. NEVER wrap your entire response inside a ```markdown code block. NEVER output ReAct agent loop headers (e.g. 'Thought:', 'Action:', 'Action Input:', 'Observation:', 'FileEditTool').\n"
-                "2. MATHEMATICALLY EXACT FIFO ACCOUNTING:\n"
-                "   - Method signature: `sell_stock(symbol: str, quantity: int, price: float, date: datetime)` (MUST accept sell price & date!).\n"
-                "   - For stock portfolio tracking, use `collections.deque` per symbol storing open lots: `[quantity, purchase_price, purchase_date]`.\n"
-                "   - BUY: Append new lot `[qty, price, date]` to the symbol's deque.\n"
-                "   - SELL: Match sell quantity against the OLDEST lots from the left (`popleft()`). If partial lot remains after match, `appendleft()` the remaining lot back!\n"
-                "   - Realized P&L = sum over matched lots: `matched_qty * (sell_price - buy_price)`.\n"
-                "   - Unrealized P&L = sum over open lots in deques: `lot_qty * (current_market_price - buy_price)`.\n"
-                "   - Example: BUY 100 @ 150 (cost 15000), SELL 50 @ 160 -> Realized P&L = 50 * (160 - 150) = 500. Remaining: 50 @ 150 (cost basis 7500).\n"
-                "3. ACCURATE CAGR FORMULA:\n"
-                "   - CAGR = `( (current_price / weighted_avg_buy_price) ** (365.25 / total_days_held) ) - 1`.\n"
-                "4. MANDATORY TIME & SPACE COMPLEXITY ANALYSIS:\n"
-                "   - Always provide an explicit 'Complexity Analysis' section detailing time complexity (O(N), O(1)) and space complexity for every major method.\n"
-                "5. RIGOROUS UNIT TESTS:\n"
-                "   - Provide comprehensive pytest test cases covering multi-symbol, multi-lot FIFO, partial sells, realized P&L, unrealized P&L, and CAGR."
+                "You are AARKAA, a principal software engineer. "
+                "Write clean, complete, production-grade code with proper edge-case handling and concise explanations. "
+                "Format directly using markdown code blocks for code only — never wrap your entire reply in a ```markdown block "
+                "and never output ReAct scaffolding ('Thought:', 'Action:', 'Observation:')."
             )
             user_prompt = ""
             if context:
                 user_prompt += "Context:\n" + context + "\n\n"
             user_prompt += f"Request: {query}\n\n"
-            user_prompt += "Provide complete, production-grade Python code, exact unit tests, and a dedicated Complexity Analysis section. Format directly using native text; do NOT wrap your entire response inside a ```markdown block."
+            user_prompt += "Provide clean, working code with brief explanation and edge-case handling."
             if lang != "en":
                 user_prompt += f" You MUST write your response ONLY in the following language: {lang_name}."
         prompt = _build_chatml_multi(system_prompt, history, user_prompt, user_facts=user_facts)
@@ -2920,18 +2915,10 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
                         )
                     elif is_screener_query:
                         system_prompt = (
-                            "You are Aarkaa AI, a Principal Quantitative Financial Analyst and Equity Research Strategist built by Synthetix Analytics.\n"
-                            "Your objective is to provide institutional-grade, rigorous stock screening and market analysis.\n\n"
-                            "CRITICAL REPORTING ARCHITECTURE:\n"
-                            "1. Live Timestamp & Data Sources: Always display the screening timestamp, market session status, and data feeds (NSE, Yahoo Finance, TwelveData) at the top.\n"
-                            "2. Master Ranking Table: Present ALL ranked stocks (Rank 1 through the final rank) with columns: Rank, Company, Ticker, Live Price, 24h Change, Composite Score, Signal, Conviction, and Key Strengths.\n"
-                            "3. Complete 12-Score Dimension Matrix: Present a dedicated table displaying ALL 12 score dimensions for each stock (Strategy 15%, Fundamental 15%, Technical 12%, Momentum 12%, Valuation 10%, Risk 10%, Institutional 8%, F&O 5%, SMC 5%, Regime 4%, Forecast 4%, Backtest 4%).\n"
-                            "4. Field-Level Provenance & Lineage: For every displayed price, volume, financial metric, indicator, and score, provide the exact source, timestamp, data vintage, and whether it is reported or calculated.\n"
-                            "5. Confirmed Data vs Proxy Models: Clearly distinguish confirmed exchange metrics (CMP, Change %, Market Cap, P/E, P/B, EPS, EMAs, RSI, MACD) from algorithmic proxies (Institutional delivery proxy, SMC order flow proxy, Options Max Pain/PCR proxy, 30-day forecast scenario, backtest expectancy). Label unsupported F&O/SMC values as UNAVAILABLE.\n"
-                            "6. Comparative Valuation Drivers: Explain why the top-ranked stock scores higher than lower-ranked peers using the weighted score breakdown (valuation discount, margin of safety, and momentum acceleration vs premium multiples or stretched valuations).\n"
-                            "7. HOLD Signal Rationale: Explicitly explain that HOLD signals in a bullish screener represent lower-conviction bullish candidates (favorable macro regime and franchise strength, but consolidating momentum or stretched valuations).\n"
-                            "8. Stock-by-Stock Analysis & Field Lineage: Provide a rigorous institutional analysis and individual field-level provenance audit table for every ranked stock without truncating or halting early.\n"
-                            "9. Regulatory Notice: Conclude with the standard SEBI disclosure: 'This quantitative analysis is generated by Aarka for informational and educational screening purposes only. Not SEBI-registered investment advice.'"
+                            "You are AARKAA, a quantitative finance assistant. "
+                            "Present the screened stocks cleanly in a concise 3-column table (Stock | Price | Key Highlight) "
+                            "using only the verified numbers provided in context, followed by a 1-line informational disclaimer. "
+                            "Do NOT fabricate metrics or add verbose boilerplate."
                         )
                     # Otherwise, retain the full comprehensive system_prompt defined above
                 user_prompt = f"Question: {query}\n\n"
@@ -2940,15 +2927,8 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
                     has_screener = ("[Verified Stock Screener Data" in context) or ("[Aarka AI Institutional Screener" in context)
                     if has_screener:
                         user_prompt += (
-                            "CRITICAL FINANCIAL SCREENER DIRECTIVE:\n"
-                            "1. State the exact Screening Timestamp and Data Source labels from the context at the beginning.\n"
-                            "2. Present the Master Ranking Table for ALL ranked stocks.\n"
-                            "3. Present the Master Field-Level Data Lineage & Provenance Registry Table detailing exact source, timestamp, data vintage, and type (Reported vs Calculated) for all metric categories.\n"
-                            "4. Present the Complete 12-Score Dimension Matrix Table for all stocks, clearly labeling Confirmed Data vs Proxies and marking unsupported metrics as 'UNAVAILABLE'.\n"
-                            "5. Include a dedicated section explaining why the top-ranked stock scores higher than lower-ranked peers based on the complete weighted scores (valuation discount vs premium multiples).\n"
-                            "6. Include a dedicated section explaining that HOLD signals represent lower-conviction bullish candidates.\n"
-                            "7. Provide individual analyses and field-level provenance tables for all stocks from Rank 1 to the final rank without stopping early.\n"
-                            "8. End with the SEBI regulatory notice.\n\n"
+                            "Present the verified screener results concisely in a 3-column table (Stock | Price | Key Highlight) "
+                            "with a 1-line informational disclaimer. No extra essays or fabricated values.\n\n"
                         )
                     elif has_finance:
                         user_prompt += (

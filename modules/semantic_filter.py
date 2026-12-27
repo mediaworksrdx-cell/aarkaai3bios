@@ -162,12 +162,20 @@ _DOMAIN_KEYWORDS: dict[str, list[str]] = {
 }
 
 
+def _kw_matches(kw: str, q_lower: str) -> bool:
+    """Word-boundary match for ASCII/Latin keywords; substring match for non-Latin scripts."""
+    import re
+    if kw.isascii():
+        return bool(re.search(r"(?<![a-z0-9_])" + re.escape(kw) + r"(?![a-z0-9_])", q_lower))
+    return kw in q_lower
+
+
 def _keyword_scores(query: str) -> dict[str, float]:
-    """Simple keyword-overlap scoring for bootstrap."""
+    """Word-boundary keyword-overlap scoring for bootstrap (prevents substring false positives)."""
     q_lower = query.lower()
     scores: dict[str, float] = {}
     for domain, keywords in _DOMAIN_KEYWORDS.items():
-        hits = sum(1 for kw in keywords if kw in q_lower)
+        hits = sum(1 for kw in keywords if _kw_matches(kw, q_lower))
         scores[domain] = hits / max(len(keywords), 1)
     # general gets a baseline
     scores["general"] = 0.3

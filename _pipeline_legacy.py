@@ -1993,9 +1993,20 @@ def process_query(query: str, user_id: str = "default", session_id: str = "defau
         ])
     )
 
+    mutating_action_signals = [
+        "save it to", "save to", "save this to", "write to file", "save file",
+        "create a file", "create file", "modify file", "edit file", "delete file",
+        "save it in", "save in", "write a script and save", "write script and save",
+        "in the workspace", "to workspace", "to the workspace", "in workspace",
+        "execute script", "run script", "run the script", "run command"
+    ]
+    has_mutating_action_intent = any(sig in query.lower() for sig in mutating_action_signals)
+    is_coding_query = (intent == "coding_help" or domain == "technology")
+
     needs_agent = (
         not is_coding_output
-        and not is_knowledge
+        and (not is_knowledge or has_mutating_action_intent)
+        and (not is_coding_query or has_mutating_action_intent)
         and (not is_fin_query or has_mutating_action_intent)
         and (
             has_mutating_action_intent

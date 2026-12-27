@@ -47,11 +47,15 @@ _KEYWORD_FALLBACKS = {
 
 
 def _heuristic_route_query(query: str) -> Dict[str, float]:
-    """Fallback heuristic scoring based on domain keywords."""
+    """Fallback heuristic scoring using strict word-boundary matching to avoid substring misroutes."""
+    import re
     q_lower = query.lower()
     scores = {}
     for agent_name, keywords in _KEYWORD_FALLBACKS.items():
-        match_count = sum(1 for kw in keywords if kw in q_lower)
+        match_count = sum(
+            1 for kw in keywords
+            if re.search(r"(?<![a-z0-9_])" + re.escape(kw) + r"(?![a-z0-9_])", q_lower)
+        )
         if match_count > 0:
             scores[agent_name] = min(round(0.45 + (match_count * 0.2), 2), 0.95)
         else:
