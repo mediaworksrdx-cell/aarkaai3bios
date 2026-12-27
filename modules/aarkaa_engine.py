@@ -1917,6 +1917,39 @@ def _stub_response(query, context=""):
     )
 
 
+_SELF_IDENTITY_PATTERNS = (
+    r"\bsecurity features?\s+of\s+aarkaa?i?\b",
+    r"\byour\s+(?:security\s+)?features?\b",
+    r"\byour\s+capabilit(?:y|ies)\b",
+    r"\bwhat\s+can\s+you\s+do\b",
+    r"\babout\s+yourself\b",
+    r"\babout\s+aarkaa?i?\b",
+    r"\btell\s+me\s+about\s+you\b",
+    r"\bhow\s+do\s+you\s+work\b",
+    r"\byour\s+architecture\b",
+    r"\bwhat\s+are\s+you\b(?![a-z])",
+    r"\byour\s+security\b",
+    r"\bare\s+you\s+safe\b",
+    r"\bhow\s+are\s+you\s+built\b",
+    r"\baarkaa?i?\s+capabilit(?:y|ies)\b",
+    r"\bexplain\s+aarkaa?i?\b",
+    r"\bwho\s+are\s+you\b",
+    r"\bwhat\s+is\s+aarkaa?i?\b",
+    r"\bwhat\s+is\s+your\s+name\b",
+    r"\bwho\s+is\s+aarkaa?i?\b",
+)
+
+
+def _is_self_identity_query(query: str) -> bool:
+    """Single source of truth for detecting self-referential questions about AARKAA."""
+    import re
+    q_low = (query or "").lower().strip()
+    return (
+        any(re.search(pat, q_low) for pat in _SELF_IDENTITY_PATTERNS)
+        or q_low in ("aarka", "aarkaa", "aarkaai")
+    )
+
+
 def primary_check(query, lang="en"):
     """Quick first-pass answer. Returns (response, confidence)."""
     if _is_stub:
@@ -1926,17 +1959,8 @@ def primary_check(query, lang="en"):
         q_lower = query.lower()
         lang_name = _LANG_NAMES.get(lang, "English")
 
-        # Detect self-referential questions about AARKAA itself
-        _self_keywords = [
-            "security feature", "built-in", "your feature", "your capabilit",
-            "what can you", "about yourself", "about aark", "about you",
-            "how do you work", "your architecture", "what are you",
-            "your security", "are you safe", "how are you built",
-            "aarka ai capabilit", "aarkaa capabilit", "explain aarka",
-            "who are you", "what is aarka", "what is aarkaai",
-            "your name", "what is your name", "who is aarka"
-        ]
-        is_self = any(kw in q_lower for kw in _self_keywords)
+        # Detect self-referential questions about AARKAA itself (shared helper)
+        is_self = _is_self_identity_query(query)
 
         import re
         is_chat_or_greeting = any(
@@ -2344,8 +2368,8 @@ def _filter_history_reasoning(query: str, history: list[dict] | None) -> list[di
     import re
     q_words = set(re.findall(r"\w+", query.lower()))
     weighing_kws = {"weigh", "scale", "balance", "heavier", "lighter", "outlier", "ball", "balls", "coin", "coins", "marble", "marbles"}
-    clock_kws = {"clock", "angle", "hand", "hands", "time", "hour", "minute"}
-    race_kws = {"race", "position", "overtake", "runner", "runners", "second", "last"}
+    clock_kws = {"clock", "angle", "hour", "minute"}
+    race_kws = {"race", "overtake", "runner", "runners"}
     
     is_q_weighing = bool(q_words & weighing_kws)
     is_q_clock = bool(q_words & clock_kws)
@@ -2532,8 +2556,8 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
         import re
         q_words = set(re.findall(r"\w+", query.lower()))
         weighing_kws = {"weigh", "scale", "balance", "heavier", "lighter", "outlier", "ball", "balls", "coin", "coins", "marble", "marbles", "item", "items"}
-        clock_kws = {"clock", "angle", "hand", "hands", "time", "hour", "minute"}
-        race_kws = {"race", "position", "overtake", "runner", "runners", "second", "last"}
+        clock_kws = {"clock", "angle", "hour", "minute"}
+        race_kws = {"race", "overtake", "runner", "runners"}
         
         is_weighing = bool(q_words & weighing_kws)
         is_clock = bool(q_words & clock_kws)
@@ -2738,32 +2762,8 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
             prompt = _build_chatml_multi(system_prompt, history, user_prompt, user_facts=user_facts)
             tokens = 500
         else:
-            _self_patterns = [
-                r"\bsecurity features?\s+of\s+aarkaa?i?\b",
-                r"\byour\s+(?:security\s+)?features?\b",
-                r"\byour\s+capabilit(?:y|ies)\b",
-                r"\bwhat\s+can\s+you\s+do\b",
-                r"\babout\s+yourself\b",
-                r"\babout\s+aarkaa?i?\b",
-                r"\btell\s+me\s+about\s+you\b",
-                r"\bhow\s+do\s+you\s+work\b",
-                r"\byour\s+architecture\b",
-                r"\bwhat\s+are\s+you\b(?![a-z])",
-                r"\byour\s+security\b",
-                r"\bare\s+you\s+safe\b",
-                r"\bhow\s+are\s+you\s+built\b",
-                r"\baarkaa?i?\s+capabilit(?:y|ies)\b",
-                r"\bexplain\s+aarkaa?i?\b",
-                r"\bwho\s+are\s+you\b",
-                r"\bwhat\s+is\s+aarkaa?i?\b",
-                r"\bwhat\s+is\s+your\s+name\b",
-                r"\bwho\s+is\s+aarkaa?i?\b",
-            ]
             q_low_self = query.lower().strip()
-            is_self_question = (
-                any(re.search(pat, q_low_self) for pat in _self_patterns)
-                or q_low_self in ("aarka", "aarkaa", "aarkaai")
-            )
+            is_self_question = _is_self_identity_query(query)
 
             # Simple identity check (e.g. "what is your name", "who are you", "aarka")
             is_simple_identity = (

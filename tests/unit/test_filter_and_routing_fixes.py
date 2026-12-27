@@ -81,7 +81,26 @@ def test_production_blocks_mock_backend_and_stub_response(monkeypatch):
 def test_report_examples_do_not_trigger_self_identity_or_design_doc():
     from modules import aarkaa_engine
 
-    # Report Example 1: "What are Python built-in functions" must NOT return AARKAA's feature list
+    # Report Example 1: "What is the function of the liver" must NOT trigger coding template
+    p0, t0, _ = aarkaa_engine._build_final_prompt(
+        "What is the function of the liver",
+        context="",
+        intent="health_query",
+    )
+    assert "principal software engineer" not in p0
+    assert t0 <= 800
+
+    # Report Example 2: "Give me a job description for a nurse" ("script" inside "description") must NOT trigger coding
+    p0b, t0b, _ = aarkaa_engine._build_final_prompt(
+        "Give me a job description for a nurse",
+        context="",
+        intent="general_query",
+    )
+    assert "principal software engineer" not in p0b
+    assert t0b <= 800
+
+    # Report Example 3: "What are Python built-in functions" must NOT return AARKAA's feature list (in either prompt or primary_check)
+    assert aarkaa_engine._is_self_identity_query("What are Python built-in functions") is False
     p1, t1, _ = aarkaa_engine._build_final_prompt(
         "What are Python built-in functions",
         context="",
@@ -91,7 +110,8 @@ def test_report_examples_do_not_trigger_self_identity_or_design_doc():
     assert "Security Features:" not in p1
     assert t1 <= 800
 
-    # Report Example 2: "... what are your thoughts" must NOT return AARKAA's feature list
+    # Report Example 4: "... what are your thoughts" must NOT return AARKAA's feature list
+    assert aarkaa_engine._is_self_identity_query("I am choosing between Python and Rust, what are your thoughts?") is False
     p2, t2, _ = aarkaa_engine._build_final_prompt(
         "I am choosing between Python and Rust, what are your thoughts?",
         context="",
@@ -101,7 +121,7 @@ def test_report_examples_do_not_trigger_self_identity_or_design_doc():
     assert "Security Features:" not in p2
     assert t2 <= 800
 
-    # Report Example 3: "architecture" alone must NOT force a long design document
+    # Report Example 5: "architecture" alone must NOT force a long design document
     p3, t3, _ = aarkaa_engine._build_final_prompt(
         "What is the architecture of HTTP?",
         context="HTTP is a client-server protocol.",
@@ -110,6 +130,15 @@ def test_report_examples_do_not_trigger_self_identity_or_design_doc():
     assert "principal systems architect" not in p3
     assert "detailed, technical, and comprehensive manner" not in p3
     assert t3 <= 800
+
+    # Report Example 6: "time", "second", "last" in an unrelated puzzle must NOT select Clock or Race method
+    p4, _, _ = aarkaa_engine._build_final_prompt(
+        "It is the last time I check the second box of coins",
+        context="",
+        intent="reasoning_puzzle",
+    )
+    assert "Clock Angle Puzzles" not in p4.split("To solve this puzzle, follow these instructions strictly:")[-1]
+    assert "Race and Positional Puzzles" not in p4.split("To solve this puzzle, follow these instructions strictly:")[-1]
 
 
 def test_implicit_auto_learn_disabled_by_default(monkeypatch):
