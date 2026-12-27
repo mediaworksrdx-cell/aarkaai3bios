@@ -1156,14 +1156,13 @@ def _guard_token_stream(raw_stream, prompt_requests_code: bool = False, user_que
                     logger.warning("Repetition loop detected in past tokens; cleanly finished current sentence and terminated stream.")
                     return
 
-        # Check termination patterns in current buffer
+        # Check termination patterns in current buffer (do NOT terminate on pat_closing mid-stream)
         match_end = pat_end_marker.search(buf)
-        match_closing = pat_closing.search(buf)
         match_hash = pat_hashtag.search(buf) if (not prompt_requests_code and not in_code_block) else None
         match_meta = pat_meta_disclaimer.search(buf)
 
         earliest = None
-        for m in (match_end, match_closing, match_hash, match_meta):
+        for m in (match_end, match_hash, match_meta):
             if m:
                 pos = m.start()
                 if earliest is None or pos < earliest:
@@ -1226,11 +1225,10 @@ def _guard_token_stream(raw_stream, prompt_requests_code: bool = False, user_que
     if buf:
         clean_buf = buf
         match_end = pat_end_marker.search(clean_buf)
-        match_closing = pat_closing.search(clean_buf)
         match_hash = pat_hashtag.search(clean_buf) if (not prompt_requests_code and not in_code_block) else None
         match_meta = pat_meta_disclaimer.search(clean_buf)
         earliest = None
-        for m in (match_end, match_closing, match_hash, match_meta):
+        for m in (match_end, match_hash, match_meta):
             if m:
                 pos = m.start()
                 if earliest is None or pos < earliest:
@@ -1368,15 +1366,7 @@ def _generate_stream(prompt, max_new_tokens=16384, stop=None, temperature=0.7, f
         "<|im_start|>user", "<|im_start|>system", "<|im_start|>assistant",
         "\nuser\n", "\nUser:", "\nQuestion:", "\n1user", "\n1assistant",
         " 1user", " 1assistant", "\nUser\n", "\nHuman:", "\nAssistant:",
-        "\nBest regards", "\nBest Regards", "\nSincerely", "\n#Aarkaa",
-        "Thank you for your question",
-        "Please let me know if there is anything else",
-        "Please let me know if you need",
-        "Please let me know if you have",
-        "Please let me know",
-        "Let me know if you",
-        "Feel free to ask",
-        "Hope this helps",
+        "\n#Aarkaa",
         "**End of answer**", "**End of response**", "**End of Answer**", "**End of Response**",
         "**End of answer", "**End of response", "**End of Answer", "**End of Response",
         "End of answer.", "End of response.", "End of answer", "End of response",
@@ -1716,13 +1706,10 @@ def _clean_response(text):
     for pat in end_marker_patterns:
         text = re.sub(pat, "", text).strip()
 
-    # Strip conversational closings, thank you notes, and signoffs
-    # NOTE: These patterns intentionally do NOT use re.DOTALL to avoid
-    # catastrophic cross-line deletion of valid content.
+    # Strip conversational sign-offs ONLY at the very end of the answer (never mid-sentence)
     closing_patterns = [
-        r"(?i)(?:\n\s*)?(?:please let me know|let me know if|feel free to ask|hope this helps|if you have any (?:other |further )?questions|if you need any (?:other |further )?clarification|don\'t hesitate to|do not hesitate to|thank you for your question|best regards|sincerely|yours truly)[^\n]*",
-        r"(?i)\s*(?:this information was fetched from yahoo finance|please note that this is live financial data)[^\n]*",
-        r"(?i)\n*\s*(?:it is important to note|please note|note that|keep in mind|as of now|these values are live)[^\n]*",
+        r"(?i)(?:\n+\s*|\A\s*)(?:please let me know|let me know if|feel free to ask|hope this helps|if you have any (?:other |further )?questions|if you need any (?:other |further )?clarification|don\'t hesitate to|do not hesitate to|thank you for your question|best regards|sincerely|yours truly)[^\n]*\s*$",
+        r"(?i)\s*(?:this information was fetched from yahoo finance|please note that this is live financial data)[^\n]*\s*$",
     ]
     for pat in closing_patterns:
         text = re.sub(pat, "", text).strip()
@@ -2690,17 +2677,16 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
 
     code_phrases_to_ignore = ["project code", "secret code", "postal code", "zip code", "discount code", "promo code", "coupon code", "area code", "pin code"]
     is_not_programming_code = any(p in query.lower() for p in code_phrases_to_ignore)
+    _explicit_code_phrases = (
+        "write code", "write python code", "python code", "write a function",
+        "write a script", "write a program", "algorithm code",
+    )
     is_code = (
         intent == "coding_help"
+        or any(w in query.lower() for w in _explicit_code_phrases)
         or (
             intent != "general_query"
-            and any(
-                w in query.lower()
-                for w in [
-                    "write code", "python code", "write a function", "write a script",
-                    "write a program", "implement ", "debug ", "refactor ", "algorithm code",
-                ]
-            )
+            and any(w in query.lower() for w in ("implement ", "debug ", "refactor "))
         )
     ) and not is_not_programming_code
     if is_code:
@@ -2835,7 +2821,16 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
                         "bullish stocks", "bearish stocks"
                     ])
                 )
-                is_tutor_or_concise = (not is_screener_query) and any(w in query.lower() for w in ["tutor", "concise", "brief", "2 paragraph", "in two", "short", "quick", "explain in", "context: lesson", "lesson", "user question:"])
+                is_detailed_request = any(w in query.lower() for w in ("in detail", "detailed", "in-depth", "in depth", "deep dive", "comprehensive"))
+                is_tutor_or_concise = (
+                    not is_screener_query
+                    and not is_detailed_request
+                    and any(w in query.lower() for w in [
+                        "tutor", "concise", "brief", "2 paragraph", "in two",
+                        "short", "quick", "explain in 2", "explain in short",
+                        "explain in brief", "explain in simple", "context: lesson", "lesson", "user question:",
+                    ])
+                )
                 is_simple_qa = (
                     not is_screener_query
                     and not is_tutor_or_concise
@@ -2925,7 +2920,7 @@ def _build_final_prompt(query, context, intent="", lang="en", mode="production",
                         user_prompt += "Explain the key rate-hike impacts clearly and directly."
                     else:
                         user_prompt += "Answer directly and concisely."
-                if not (is_design_query or is_step_by_step or is_screener_query):
+                if not (is_design_query or is_step_by_step or is_screener_query or is_detailed_request):
                     tokens = min(tokens, 800)
                 # Always add step-by-step formatting instruction for recipe/guide queries
                 if is_step_by_step:

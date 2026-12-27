@@ -587,15 +587,21 @@ def _execute_python_code(code: str) -> str:
         return f"Error: AST security validator unavailable ({exc}); host execution disabled."
 
     try:
+        from config import SAFE_WORK_DIR
         from modules.code_mode import CodeModeExecutor
-        executor = CodeModeExecutor()
-        if not getattr(executor, "docker_available", False):
+        if not CodeModeExecutor.is_docker_available():
             return "Error: Isolated container sandbox is unavailable; direct host Python execution is disabled."
-        res = executor.execute_script(code)
-        if isinstance(res, dict):
-            out = res.get("stdout", "") or res.get("output", "")
-            err = res.get("stderr", "") or res.get("error", "")
-            return f"[stdout]\n{out}".strip() if out else (f"[stderr]\n{err}".strip() if err else "Code executed successfully with no output.")
+        SAFE_WORK_DIR.mkdir(parents=True, exist_ok=True)
+        executor = CodeModeExecutor(
+            tool_registry=None,
+            workspace_dir=str(SAFE_WORK_DIR),
+            timeout=5.0,
+        )
+        res = executor.execute(code, allowed_tools=[])
+        if hasattr(res, "success"):
+            if res.success:
+                return f"[stdout]\n{res.output}".strip() if res.output else "Code executed successfully with no output."
+            return f"Error: {res.error or 'Code execution failed in sandbox.'}"
         return str(res)
     except Exception as exc:
         return f"Error: Isolated container sandbox unavailable ({exc}); direct host Python execution is disabled."

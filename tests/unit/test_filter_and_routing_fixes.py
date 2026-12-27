@@ -162,5 +162,49 @@ def test_execute_python_code_blocks_host_execution_and_ast_bypass():
 
     # Even benign code must refuse direct host execution when container sandbox is absent
     out2 = _execute_python_code("print(1 + 1)")
-    assert "Error:" in out2 or "[stdout]" in out2
+    assert "missing" not in out2.lower() and "tool_registry" not in out2.lower()
     assert "container sandbox" in out2.lower() or "disabled" in out2.lower() or "[stdout]" in out2
+
+
+def test_clean_response_and_stream_guard_preserve_valid_sentences():
+    from modules import aarkaa_engine
+
+    sentences = [
+        "Paracetamol is safe, but note that you must not exceed 4 g a day.",
+        "Do not restart the server yet; keep in mind the backup is still running.",
+        "Run the job. If it fails, let me know if the log shows E42. The fix is to set TIMEOUT=60 and restart.",
+    ]
+
+    for s in sentences:
+        # 1. _clean_response must keep the sentence completely intact
+        assert aarkaa_engine._clean_response(s) == s
+
+        # 2. _guard_token_stream must stream the sentence completely intact
+        chunks = [s[i:i + 7] for i in range(0, len(s), 7)]
+        streamed = "".join(aarkaa_engine._guard_token_stream(iter(chunks)))
+        assert streamed == s
+
+    # Trailing sign-off on its own final line IS still stripped
+    with_signoff = "Here is the result.\n\nPlease let me know if you need anything else!"
+    assert aarkaa_engine._clean_response(with_signoff) == "Here is the result."
+
+
+def test_detailed_request_and_explicit_coding_not_overcapped():
+    from modules import aarkaa_engine
+
+    # "explain in detail how vaccines work" must NOT be capped at 600 or 800 tokens
+    _, t_vac, _ = aarkaa_engine._build_final_prompt(
+        "explain in detail how vaccines work",
+        context="",
+        intent="general_query",
+    )
+    assert t_vac > 800
+
+    # "write python code to sort a list" labelled general_query must route to coding & not be capped at 800
+    p_sort, t_sort, _ = aarkaa_engine._build_final_prompt(
+        "write python code to sort a list",
+        context="",
+        intent="general_query",
+    )
+    assert "principal software engineer" in p_sort
+    assert t_sort > 800
