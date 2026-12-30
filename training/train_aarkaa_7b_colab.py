@@ -63,7 +63,7 @@ def _load_4bit_base_and_adapter(base_model_id: str, adapter_repo: str, token: st
         base_model_id,
         quantization_config=bnb_cfg,
         device_map="auto",
-        torch_dtype=torch.bfloat16,
+        dtype=torch.bfloat16,
         token=token,
         trust_remote_code=True,
     )
@@ -153,7 +153,7 @@ def main() -> int:
         gradient_accumulation_steps=4,
         learning_rate=args.sft_lr,
         lr_scheduler_type="cosine",
-        warmup_ratio=0.1,
+        warmup_steps=2,
         bf16=True,
         gradient_checkpointing=True,
         logging_steps=5,
