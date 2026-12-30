@@ -55,7 +55,7 @@ def _resolve_hf_token() -> str:
     return token
 
 
-def _build_sft_corpus(tokenizer, local_sft_path: Path, max_general: int, max_code: int, max_finance: int, max_reasoning: int, max_math: int) -> Dataset:
+def _build_sft_corpus(tokenizer, local_sft_path: Path, max_general: int, max_code: int, max_finance: int, max_reasoning: int, max_math: int, seed: int = 42) -> Dataset:
     """
     Build a strong, balanced multi-domain SFT corpus so AARKAA gives reasonable,
     accurate, well-calibrated answers across reasoning, math, coding, finance, and chat.
@@ -149,12 +149,12 @@ def _build_sft_corpus(tokenizer, local_sft_path: Path, max_general: int, max_cod
     except Exception as exc:
         print(f"Warning: ultrachat_200k skipped ({exc})", flush=True)
 
-    ds = Dataset.from_list(rows).shuffle(seed=42)
+    ds = Dataset.from_list(rows).shuffle(seed=seed)
     print(f"Total combined SFT dataset: {len(ds):,} examples", flush=True)
     return ds
 
 
-def _build_dpo_corpus(local_dpo_path: Path, max_pairs: int) -> Dataset:
+def _build_dpo_corpus(local_dpo_path: Path, max_pairs: int, seed: int = 42) -> Dataset:
     """Combine UltraFeedback + Intel Orca Reasoning DPO + AARKAA anti-repetition pairs."""
     rows: list[dict[str, str]] = []
 
@@ -198,7 +198,7 @@ def _build_dpo_corpus(local_dpo_path: Path, max_pairs: int) -> Dataset:
     except Exception as exc:
         print(f"Warning: intel-orca-dpo-pairs skipped ({exc})", flush=True)
 
-    return Dataset.from_list(rows).shuffle(seed=42)
+    return Dataset.from_list(rows).shuffle(seed=seed)
 
 
 def main() -> int:
@@ -209,6 +209,9 @@ def main() -> int:
     parser.add_argument("--target-hours", type=float, default=12.0, help="Total continuous hours (default 12h = 10h SFT + 2h DPO)")
     parser.add_argument("--sft-hours", type=float, default=10.0, help="Hours allocated to Stage 1 SFT")
     parser.add_argument("--dpo-hours", type=float, default=2.0, help="Hours allocated to Stage 2 DPO alignment")
+    parser.add_argument("--sft-lr", type=float, default=6e-5, help="Stage 1 SFT learning rate")
+    parser.add_argument("--dpo-lr", type=float, default=5e-6, help="Stage 2 DPO learning rate")
+    parser.add_argument("--seed", type=int, default=42, help="Dataset shuffle seed (vary per 12h session for fresh slices)")
     parser.add_argument("--max-reasoning", type=int, default=18000)
     parser.add_argument("--max-math", type=int, default=7500)
     parser.add_argument("--max-finance", type=int, default=20000)
@@ -253,16 +256,17 @@ def main() -> int:
     # ── Stage 1: 10-Hour Strong Multi-Domain SFT ─────────────────────────────
     sft_ds = _build_sft_corpus(
         tokenizer, sft_local, args.max_general, args.max_code,
-        args.max_finance, args.max_reasoning, args.max_math,
+        args.max_finance, args.max_reasoning, args.max_math, seed=args.seed,
     )
     sft_cfg = SFTConfig(
         output_dir="/content/aarkaa_7b_12hr_sft",
         num_train_epochs=3,
         per_device_train_batch_size=2,
         gradient_accumulation_steps=8,
-        learning_rate=6e-5,
+        learning_rate=args.sft_lr,
         lr_scheduler_type="cosine",
         warmup_steps=60,
+        seed=args.seed,
         bf16=True,
         gradient_checkpointing=True,
         neftune_noise_alpha=5.0,
@@ -291,15 +295,16 @@ def main() -> int:
     tokenizer.push_to_hub(args.output_repo, token=token)
 
     # ── Stage 2: 2-Hour Reasoning + Anti-Repetition DPO Alignment ────────────
-    dpo_ds = _build_dpo_corpus(dpo_local, args.max_dpo)
+    dpo_ds = _build_dpo_corpus(dpo_local, args.max_dpo, seed=args.seed)
     dpo_cfg = DPOConfig(
         output_dir="/content/aarkaa_7b_12hr_dpo",
         num_train_epochs=2,
         per_device_train_batch_size=1,
         gradient_accumulation_steps=8,
-        learning_rate=5e-6,
+        learning_rate=args.dpo_lr,
         lr_scheduler_type="cosine",
         warmup_steps=25,
+        seed=args.seed,
         beta=0.1,
         bf16=True,
         gradient_checkpointing=True,
