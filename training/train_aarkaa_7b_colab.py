@@ -185,7 +185,6 @@ def main() -> int:
         logging_steps=2,
         save_strategy="no",
         max_length=1536,
-        max_prompt_length=512,
         report_to="none",
     )
     print(f"\n=== STAGE 2: DPO ({len(dpo_ds)} pairs, {args.dpo_epochs} epochs) ===")
